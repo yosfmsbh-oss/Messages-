@@ -146,15 +146,25 @@ public class MmsFeature extends Activity {
     void send(String n,String m,Uri chosen){
         new Thread(()->{try{sendMedia(this,n,m,chosen);runOnUiThread(()->{if(!isFinishing())home();});}catch(Exception e){runOnUiThread(()->{if(!isFinishing())new Ui.Dlg(this).setMessage("تعذر تجهيز MMS. تحقق من حجم المرفق والشريحة.").setPositiveButton("موافق",null).show();});}}).start();
     }
+    static byte[] compressImage(Context c,Uri uri)throws IOException{
+        BitmapFactory.Options opt=new BitmapFactory.Options();opt.inJustDecodeBounds=true;
+        try(InputStream in=c.getContentResolver().openInputStream(uri)){BitmapFactory.decodeStream(in,null,opt);}
+        if(opt.outWidth<=0||opt.outHeight<=0)throw new IOException("Invalid image");
+        opt.inSampleSize=1;while(Math.max(opt.outWidth,opt.outHeight)/opt.inSampleSize>1600)opt.inSampleSize*=2;
+        opt.inJustDecodeBounds=false;
+        Bitmap bitmap;try(InputStream in=c.getContentResolver().openInputStream(uri)){bitmap=BitmapFactory.decodeStream(in,null,opt);}
+        if(bitmap==null)throw new IOException("Invalid image");
+        try{for(int round=0;round<6;round++){for(int quality=85;quality>=35;quality-=10){ByteArrayOutputStream out=new ByteArrayOutputStream();bitmap.compress(Bitmap.CompressFormat.JPEG,quality,out);if(out.size()<=250*1024)return out.toByteArray();}Bitmap smaller=Bitmap.createScaledBitmap(bitmap,Math.max(1,bitmap.getWidth()*3/4),Math.max(1,bitmap.getHeight()*3/4),true);if(smaller!=bitmap){bitmap.recycle();bitmap=smaller;}}throw new IOException("Image too large");}finally{bitmap.recycle();}
+    }
     static void sendMedia(Context c,String n,String m,Uri chosen)throws Exception{
         if(!Store.isDefault(c))throw new IOException("SMS role required");
         String id=UUID.randomUUID().toString();PduBody body=new PduBody();String selectedMime=chosen==null?null:c.getContentResolver().getType(chosen);boolean audio=selectedMime!=null&&selectedMime.startsWith("audio/");String smil="<smil><body><par>"+(chosen==null?"":audio?"<audio src='audio'/>":"<img src='photo'/>")+(m.isEmpty()?"":"<text src='text.txt'/>")+"</par></body></smil>";body.addPart(part("application/smil","smil.xml",bytes(smil)));
             if(!m.isEmpty())body.addPart(part("text/plain","text.txt",bytes(m)));
-            if(chosen!=null){String mime=c.getContentResolver().getType(chosen);if(!"image/jpeg".equals(mime)&&!"image/png".equals(mime)&&!(mime!=null&&mime.startsWith("audio/")))throw new IOException("اختر صورة أو تسجيلًا صوتيًا");byte[] image=read(c.getContentResolver().openInputStream(chosen),250*1024);body.addPart(part(mime,mime.startsWith("audio/")?"audio":"photo",image));}
+            if(chosen!=null){String mime=c.getContentResolver().getType(chosen);if(mime==null||(!mime.startsWith("image/")&&!mime.startsWith("audio/")))throw new IOException("اختر صورة أو تسجيلًا صوتيًا");byte[] image;if(mime.startsWith("image/")){image=compressImage(c,chosen);mime="image/jpeg";}else image=read(c.getContentResolver().openInputStream(chosen),250*1024);body.addPart(part(mime,mime.startsWith("audio/")?"audio":"photo",image));}
             SendReq req=new SendReq();req.setTo(new EncodedStringValue[]{new EncodedStringValue(n)});req.setDate(System.currentTimeMillis()/1000);req.setBody(body);
             byte[] raw=new PduComposer(c,req).make();if(raw==null||raw.length>300*1024)throw new IOException("الرسالة كبيرة أو تعذر ترميزها");
             try(FileOutputStream out=new FileOutputStream(file(c,id))){out.write(raw);}save(c,id,entry(n,"جارٍ الإرسال").put("incoming",false));
-            try{manager(Extras.prefs(c).getInt("sms_sim",SubscriptionManager.getDefaultSmsSubscriptionId())).sendMultimediaMessage(c,uri(c,id),null,null,result(c,id,"send"));}catch(RuntimeException e){status(c,id,"تعذر الإرسال");}
+            try{manager(Extras.prefs(c).getInt("sms_sim",SubscriptionManager.getDefaultSmsSubscriptionId())).sendMultimediaMessage(c,uri(c,id),null,null,result(c,id,"send"));}catch(RuntimeException e){status(c,id,"تعذر الإرسال");throw e;}
     }
     @Override public void onBackPressed(){if(number!=null)home();else super.onBackPressed();}
 }
