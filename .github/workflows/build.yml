@@ -21,6 +21,7 @@ jobs:
           unzip -q LocalMessages-Android.zip -d android-project
           test -f android-project/settings.gradle
           test -f android-project/app/build.gradle
+          cp updates/MainActivity.java android-project/app/src/main/java/com/local/messages/MainActivity.java
 
       - name: Setup Java
         uses: actions/setup-java@v4
