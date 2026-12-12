@@ -58,20 +58,46 @@ final class Extras {
         AlertDialog.Builder b=new AlertDialog.Builder(a).setTitle("الرسائل المجدولة").setNegativeButton("إغلاق",null);
         if(ids.isEmpty())b.setMessage("لا توجد رسائل مجدولة. استخدم خيار الجدولة في نافذة رسالة جديدة.");else b.setItems(labels.toArray(new String[0]),(d,n)->new AlertDialog.Builder(a).setMessage("إزالة هذه الرسالة من قائمة الجدولة؟ إذا سبق إرسالها فلا يمكن التراجع.").setNegativeButton("إلغاء",null).setPositiveButton("إزالة",(x,w)->{String id=ids.get(n);a.getSystemService(AlarmManager.class).cancel(alarmIntent(a,id));schedules(a).edit().remove(id).apply();}).show());b.show();
     }
-    static void backup(Activity a){new AlertDialog.Builder(a).setTitle("نسخة احتياطية SMS").setMessage("يتضمن الملف الرسائل النصية والرسائل المحلية كنص غير مشفر. لا يشمل MMS أو RCS. اختر مكانًا خاصًا وآمنًا.").setNegativeButton("إلغاء",null).setPositiveButton("اختيار ملف",(d,w)->a.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"messages-backup.json"),31)).show();}
+    static void backup(Activity a){new AlertDialog.Builder(a).setTitle("نسخة احتياطية SMS").setMessage("يتضمن الملف الرسائل النصية والمحلية، ويُشفّر بكلمة مرور تختارها. لا يشمل MMS أو RCS. احتفظ بكلمة المرور في مكان آمن.").setNegativeButton("إلغاء",null).setPositiveButton("اختيار ملف",(d,w)->a.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"messages-backup.json"),31)).show();}
     static void restore(Activity a){new AlertDialog.Builder(a).setTitle("استعادة النسخة").setMessage("استيراد الرسائل المحفوظة فقط، دون إرسالها أو حذف الرسائل الحالية. اختر ملف نسخة موثوقًا من جهازك.").setNegativeButton("إلغاء",null).setPositiveButton("اختيار ملف",(d,w)->a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE),32)).show();}
     static String fingerprint(boolean local,String address,String body,long date,int type){return new JSONArray(Arrays.asList(local,address==null?"":address,body==null?"":body,date,type)).toString();}
     static void transfer(Activity a,int request,Uri uri,Runnable refresh){
-        if(!Store.isDefault(a)){Toast.makeText(a,"عيّن التطبيق كافتراضي أولًا",Toast.LENGTH_SHORT).show();return;}
+        EditText password=new EditText(a);password.setHint("كلمة مرور النسخة الاحتياطية");password.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        AlertDialog dialog=new AlertDialog.Builder(a).setTitle(request==31?"تشفير النسخة":"فك تشفير النسخة").setMessage(request==31?"اختر كلمة مرور لا تقل عن 8 أحرف. لا يمكن استعادة النسخة دونها.":"أدخل كلمة المرور الأصلية. للنسخة القديمة غير المشفرة، اترك الحقل فارغًا.").setView(password).setNegativeButton("إلغاء",null).setPositiveButton("متابعة",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{char[] pass=password.getText().toString().toCharArray();if(request==31&&pass.length<8){password.setError("8 أحرف على الأقل");java.util.Arrays.fill(pass,'\\0');return;}password.setText("");dialog.dismiss();transferWithPassword(a,request,uri,refresh,pass);}));
+        dialog.show();
+    }
+    static byte[] crypt(int mode,byte[] input,char[] password,byte[] salt,byte[] iv)throws Exception{
+        javax.crypto.spec.PBEKeySpec spec=new javax.crypto.spec.PBEKeySpec(password,salt,210000,256);
+        byte[] key=null;
+        try{key=javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
+            javax.crypto.Cipher cipher=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(mode,new javax.crypto.spec.SecretKeySpec(key,"AES"),new javax.crypto.spec.GCMParameterSpec(128,iv));
+            cipher.updateAAD("local-messages-encrypted-v1".getBytes(java.nio.charset.StandardCharsets.UTF_8));return cipher.doFinal(input);
+        }finally{spec.clearPassword();if(key!=null)Arrays.fill(key,(byte)0);}
+    }
+    static byte[] encrypt(byte[] plain,char[] pass)throws Exception{
+        byte[] salt=new byte[16],iv=new byte[12];java.security.SecureRandom rng=new java.security.SecureRandom();rng.nextBytes(salt);rng.nextBytes(iv);
+        return new JSONObject().put("format","local-messages-encrypted-v1").put("salt",android.util.Base64.encodeToString(salt,2)).put("iv",android.util.Base64.encodeToString(iv,2)).put("data",android.util.Base64.encodeToString(crypt(javax.crypto.Cipher.ENCRYPT_MODE,plain,pass,salt,iv),2)).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+    static JSONObject decrypt(JSONObject envelope,char[] pass)throws Exception{
+        if(!"local-messages-encrypted-v1".equals(envelope.optString("format")))return envelope;
+        if(pass.length==0)throw new IOException("Missing password");
+        byte[] salt=android.util.Base64.decode(envelope.getString("salt"),2),iv=android.util.Base64.decode(envelope.getString("iv"),2),data=android.util.Base64.decode(envelope.getString("data"),2);
+        if(salt.length!=16||iv.length!=12)throw new IOException("Invalid encrypted file");
+        return new JSONObject(new String(crypt(javax.crypto.Cipher.DECRYPT_MODE,data,pass,salt,iv),java.nio.charset.StandardCharsets.UTF_8));
+    }
+    static void transferWithPassword(Activity a,int request,Uri uri,Runnable refresh,char[] pass){
+        if(!Store.isDefault(a)){Arrays.fill(pass,\'\\0\');Toast.makeText(a,"عيّن التطبيق كافتراضي أولًا",Toast.LENGTH_SHORT).show();return;}
         new Thread(()->{try{
             if(request==31){
                 JSONArray records=new JSONArray();try(Store db=new Store(a)){for(Store.Item m:db.list(a,0)){if(!m.local&&m.type!=1&&m.type!=2)continue;records.put(new JSONObject().put("local",m.local).put("address",m.address==null?"":m.address).put("body",m.body==null?"":m.body).put("date",m.date).put("read",m.read).put("type",m.type));}}
                 byte[] bytes=new JSONObject().put("format","local-messages-v1").put("messages",records).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                try(OutputStream out=a.getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException();out.write(bytes);}
+                try(OutputStream out=a.getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException();out.write(encrypt(bytes,pass));}
                 a.runOnUiThread(()->Toast.makeText(a,"تم حفظ النسخة الاحتياطية",Toast.LENGTH_LONG).show());
             }else{
-                ByteArrayOutputStream out=new ByteArrayOutputStream();try(InputStream in=a.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException();byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>25*1024*1024)throw new IOException();out.write(b,0,n);}}
-                JSONObject json=new JSONObject(out.toString("UTF-8"));if(!"local-messages-v1".equals(json.optString("format")))throw new IOException();JSONArray records=json.getJSONArray("messages");if(records.length()>50000)throw new IOException();
+                ByteArrayOutputStream out=new ByteArrayOutputStream();try(InputStream in=a.getContentResolver().openInputStream(uri)){if(in==null)throw new IOException();byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>36*1024*1024)throw new IOException();out.write(b,0,n);}}
+                JSONObject json=decrypt(new JSONObject(out.toString("UTF-8")),pass);if(!"local-messages-v1".equals(json.optString("format")))throw new IOException();JSONArray records=json.getJSONArray("messages");if(records.length()>50000)throw new IOException();
                 ArrayList<JSONObject> valid=new ArrayList<>();for(int i=0;i<records.length();i++){JSONObject j=records.getJSONObject(i);String body=j.getString("body"),address=j.getString("address");long date=j.getLong("date");int type=j.getInt("type");if(body.length()>100000||address.length()>300||date<0||(!j.getBoolean("local")&&type!=1&&type!=2))throw new IOException();valid.add(j);}
                 int count=0;try(Store db=new Store(a)){Set<String> exists=new HashSet<>();for(Store.Item m:db.list(a,0))exists.add(fingerprint(m.local,m.address,m.body,m.date,m.type));
                     for(JSONObject j:valid){boolean local=j.getBoolean("local");String addr=j.getString("address"),body=j.getString("body");long date=j.getLong("date");int type=j.getInt("type");String key=fingerprint(local,addr,body,date,type);if(exists.contains(key))continue;
@@ -80,6 +106,6 @@ final class Extras {
                     }}
                 final int added=count;a.runOnUiThread(()->{Toast.makeText(a,"تم استيراد "+added+" رسالة دون إرسال",Toast.LENGTH_LONG).show();refresh.run();});
             }
-        }catch(Exception e){a.runOnUiThread(()->{Toast.makeText(a,"تعذرت العملية أو لم تكتمل",Toast.LENGTH_LONG).show();refresh.run();});}}).start();
+        }catch(Exception e){a.runOnUiThread(()->{Toast.makeText(a,"تعذرت العملية. تحقق من كلمة المرور والملف",Toast.LENGTH_LONG).show();refresh.run();});}finally{Arrays.fill(pass,\'\\0\');}}).start();
     }
 }
