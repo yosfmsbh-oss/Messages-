@@ -302,7 +302,7 @@ public class MainActivity extends Activity {
                 Glyph person=new Glyph("person",darkMode?color("#AAB0BA"):color("#AEB3B8"));
                 person.setBackground(shape(darkMode?color("#32353B"):color("#EDEEF1"),50));
                 localAvatar.addView(person,new FrameLayout.LayoutParams(-1,-1));
-                TextView label=text("محلي",9,onAccent,true);label.setGravity(Gravity.CENTER);
+                TextView label=text("إشعار",9,onAccent,true);label.setGravity(Gravity.CENTER);
                 label.setBackground(shape(accent,12));label.setPadding(dp(5),dp(1),dp(5),dp(1));
                 FrameLayout.LayoutParams badgeParams=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
                 localAvatar.addView(label,badgeParams);
@@ -451,7 +451,7 @@ public class MainActivity extends Activity {
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         LinearLayout header=horizontal();header.setPadding(dp(10),dp(8),dp(10),dp(8));
         header.addView(iconButton("back","رجوع",this::home),new LinearLayout.LayoutParams(dp(46),dp(48)));
-        Glyph avatar=new Glyph(latest.local?"message":"person",latest.local?accent:muted);avatar.setBackground(shape(latest.local?soft:panel,50));header.addView(avatar,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        Glyph avatar=new Glyph("person",darkMode?color("#AAB0BA"):color("#AEB3B8"));avatar.setBackground(shape(darkMode?color("#32353B"):color("#EDEEF1"),50));header.addView(avatar,new LinearLayout.LayoutParams(dp(44),dp(44)));
         TextView name=text(title(latest),21,ink,false);localThreadTitle=latest.local?name:null;name.setMaxLines(1);name.setEllipsize(TextUtils.TruncateAt.END);name.setPadding(dp(10),0,dp(8),0);header.addView(name,new LinearLayout.LayoutParams(0,-2,1));
         if(canReply(latest))header.addView(iconButton("phone","فتح الاتصال",()->dial(latest.address)),new LinearLayout.LayoutParams(dp(46),dp(48)));
         header.addView(iconButton("menu","خيارات المحادثة",()->new AlertDialog.Builder(this).setItems(new String[]{"إدارة المحادثة","البحث داخل المحادثة","الرسائل المميزة بنجمة","حجم خط المحادثة"},(d,n)->{if(n==0)threadMenu(k);else if(n==1)searchThread(k);else if(n==2)showStarred();else chooseTextSize();}).show()),new LinearLayout.LayoutParams(dp(44),dp(48)));add(root,header,4);
