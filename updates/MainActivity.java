@@ -57,10 +57,27 @@ public class MainActivity extends Activity {
     private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
     private boolean flag(String name,String key){return prefs.getBoolean(name+":"+key,false);}
     private void toggle(String name,String key){prefs.edit().putBoolean(name+":"+key,!flag(name,key)).apply();}
-    private String key(Store.Item m){return m.local?"local":"sms:"+(m.address==null?"":m.address);}
+    private TextView localThreadTitle;
+    private String localSourceId(Store.Item m){
+        if(notificationSource(m).isEmpty())return "";
+        String line=m.body.substring(0,m.body.indexOf((char)10));
+        return line.substring(line.lastIndexOf(" (")+2,line.length()-1);
+    }
+    private String key(Store.Item m){
+        if(!m.local)return "sms:"+(m.address==null?"":m.address);
+        String source=localSourceId(m);return source.isEmpty()?"local":"local:"+source;
+    }
+    private String notificationHeading(Store.Item m){
+        String source=notificationSource(m);
+        if(source.isEmpty())return "الرسائل المحلية";
+        String content=displayBody(m).trim();
+        int split=content.indexOf((char)10);
+        if(split>0){String heading=content.substring(0,split).trim();if(!heading.isEmpty()&&heading.length()<=80)return heading;}
+        return source;
+    }
     private final Map<String,String> contactNames=new HashMap<>();
     private String title(Store.Item m){
-        if(m.local)return "التطبيق الأساسي";
+        if(m.local)return notificationHeading(m);
         String a=m.address;if(a==null||a.isEmpty())return "مرسل غير معروف";
         if(checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED)return a;
         if(contactNames.containsKey(a))return contactNames.get(a);
@@ -96,7 +113,13 @@ public class MainActivity extends Activity {
     }
     private String status(Store.Item m){if(m.local)return "رسالة محلية • ليست SMS";switch(m.type){case Telephony.Sms.MESSAGE_TYPE_SENT:return "SMS • "+SendSms.deliveryLabel(this,m.id);case Telephony.Sms.MESSAGE_TYPE_FAILED:return "SMS • تعذر الإرسال";case Telephony.Sms.MESSAGE_TYPE_OUTBOX:return "SMS • قيد الإرسال";case Telephony.Sms.MESSAGE_TYPE_DRAFT:return "SMS • مسودة";default:return "SMS • واردة";}}
     private List<Store.Item> all(){try(Store db=new Store(this)){return db.list(this,0);}}
-    private List<Store.Item> thread(String k){try(Store db=new Store(this)){return db.thread(this,k);}}
+    private List<Store.Item> thread(String k){try(Store db=new Store(this)){
+        if(k.equals("local")||k.startsWith("local:")){
+            List<Store.Item> items=db.list(this,2);List<Store.Item> selected=new ArrayList<>();
+            for(Store.Item item:items)if(item.local&&key(item).equals(k))selected.add(item);return selected;
+        }
+        return db.thread(this,k);
+    }}
     @Override public void onCreate(Bundle state){
         boolean dark=(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
         darkMode=dark;
@@ -271,7 +294,7 @@ public class MainActivity extends Activity {
             row.addView(avatar,new LinearLayout.LayoutParams(dp(54),dp(54)));
             LinearLayout body=vertical();body.setGravity(Gravity.CENTER_VERTICAL);body.setPadding(dp(14),0,dp(8),0);
             TextView sender=text((flag("pin",k)?"★ ":"")+display,17,ink,unread>0);sender.setMaxLines(1);sender.setEllipsize(TextUtils.TruncateAt.END);sender.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);body.addView(sender);
-            TextView preview=text((m.local?"رسالة محلية · ":"")+displayBody(m),15,unread>0?ink:muted,unread>0);preview.setMaxLines(1);preview.setEllipsize(TextUtils.TruncateAt.END);preview.setPadding(0,dp(5),0,0);body.addView(preview);
+            TextView preview=text((m.local?("رسالة محلية · "+(notificationSource(m).isEmpty()?"":notificationSource(m)+" · ")):"")+displayBody(m),15,unread>0?ink:muted,unread>0);preview.setMaxLines(1);preview.setEllipsize(TextUtils.TruncateAt.END);preview.setPadding(0,dp(5),0,0);body.addView(preview);
             row.addView(body,new LinearLayout.LayoutParams(0,-2,1));
             LinearLayout meta=vertical();meta.setGravity(Gravity.END);TextView date=text(shortTime(m.date),11,muted,false);date.setGravity(Gravity.END);date.setMaxWidth(dp(72));meta.addView(date);
             if(unread>0){View dot=new View(this);dot.setBackground(shape(accent,12));dot.setContentDescription(unread+" رسائل غير مقروءة");LinearLayout.LayoutParams dotP=new LinearLayout.LayoutParams(dp(8),dp(8));dotP.topMargin=dp(7);meta.addView(dot,dotP);}row.addView(meta);
@@ -410,10 +433,10 @@ public class MainActivity extends Activity {
         LinearLayout header=horizontal();header.setPadding(dp(10),dp(8),dp(10),dp(8));
         header.addView(iconButton("back","رجوع",this::home),new LinearLayout.LayoutParams(dp(46),dp(48)));
         Glyph avatar=new Glyph(latest.local?"message":"person",latest.local?accent:muted);avatar.setBackground(shape(latest.local?soft:panel,50));header.addView(avatar,new LinearLayout.LayoutParams(dp(44),dp(44)));
-        TextView name=text(title(latest),21,ink,false);name.setMaxLines(1);name.setEllipsize(TextUtils.TruncateAt.END);name.setPadding(dp(10),0,dp(8),0);header.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        TextView name=text(title(latest),21,ink,false);localThreadTitle=latest.local?name:null;name.setMaxLines(1);name.setEllipsize(TextUtils.TruncateAt.END);name.setPadding(dp(10),0,dp(8),0);header.addView(name,new LinearLayout.LayoutParams(0,-2,1));
         if(canReply(latest))header.addView(iconButton("phone","فتح الاتصال",()->dial(latest.address)),new LinearLayout.LayoutParams(dp(46),dp(48)));
         header.addView(iconButton("menu","خيارات المحادثة",()->new AlertDialog.Builder(this).setItems(new String[]{"إدارة المحادثة","البحث داخل المحادثة","الرسائل المميزة بنجمة","حجم خط المحادثة"},(d,n)->{if(n==0)threadMenu(k);else if(n==1)searchThread(k);else if(n==2)showStarred();else chooseTextSize();}).show()),new LinearLayout.LayoutParams(dp(44),dp(48)));add(root,header,4);
-        if(latest.local){TextView provenance=text("رسائل محلية من التطبيق الأساسي · ليست SMS",12,accent,true);provenance.setGravity(Gravity.CENTER);provenance.setPadding(dp(12),dp(5),dp(12),dp(8));add(root,provenance,0);}
+        if(latest.local){TextView provenance=text("رسائل محلية · ليست SMS"+(notificationSource(latest).isEmpty()?"":" · المصدر: "+notificationSource(latest)),12,accent,true);provenance.setGravity(Gravity.CENTER);provenance.setPadding(dp(12),dp(5),dp(12),dp(8));add(root,provenance,0);}
         scroller=new ScrollView(this);scroller.setFillViewport(true);scroller.setVerticalScrollBarEnabled(false);scroller.setBackground(shape(panel,26));scroller.setClipToOutline(true);rows=vertical();rows.setPadding(dp(8),dp(12),dp(8),dp(12));scroller.addView(rows,new ScrollView.LayoutParams(-1,-2));root.addView(scroller,new LinearLayout.LayoutParams(-1,0,1));
         if(canReply(latest)&&Store.isDefault(this)&&smsReady()){
             add(root,makeComposer(k,cleanRecipient(latest.address),this::refreshLater),0);
@@ -423,6 +446,7 @@ public class MainActivity extends Activity {
     private void refreshThreadMessages(boolean initial){
         if(active==null||!active.equals(renderedThread)||rows==null)return;
         List<Store.Item> items=thread(active);if(items.isEmpty()){home();return;}
+        if(localThreadTitle!=null&&items.get(0).local)localThreadTitle.setText(title(items.get(0)));
         final ScrollView view=scroller;
         int previous=view.getScrollY();
         boolean follow=initial||rows.getHeight()-view.getHeight()-previous<dp(90);
