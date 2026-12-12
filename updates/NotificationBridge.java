@@ -98,7 +98,8 @@ public class NotificationBridge extends NotificationListenerService {
     @Override public void onListenerDisconnected(){connected=false;super.onListenerDisconnected();}
     private void outcome(String message){prefs(this).edit().putString("last_status",message).apply();}
     private final LinkedHashMap<String,String> seen=new LinkedHashMap<>();
-    @Override public void onNotificationRemoved(StatusBarNotification sbn){if(sbn!=null&&prefs(this).getString("source","").equals(sbn.getPackageName()))seen.remove(sbn.getKey());}
+    private final HashSet<String> hidden=new HashSet<>();
+    @Override public void onNotificationRemoved(StatusBarNotification sbn){if(sbn!=null&&prefs(this).getString("source","").equals(sbn.getPackageName())&&!hidden.remove(sbn.getKey()))seen.remove(sbn.getKey());}
     @Override public void onNotificationPosted(StatusBarNotification sbn){
         if(sbn==null)return;
         String source=prefs(this).getString("source","");
@@ -129,7 +130,14 @@ public class NotificationBridge extends NotificationListenerService {
             if(seen.size()>256)seen.remove(seen.keySet().iterator().next());
             prefs(this).edit().putLong("last_saved",System.currentTimeMillis()).putString("last_status","تم حفظ إشعار المصدر كرسالة محلية").apply();
             sendBroadcast(new Intent("com.local.messages.REFRESH").setPackage(getPackageName()));
-            try{Notices.showForwarded(this,app,t,b,id);}catch(RuntimeException ex){outcome("تم الحفظ لكن تعذر عرض التنبيه");}
+            try{
+                Notices.showForwarded(this,app,t,b,id);
+                NotificationManager nm=getSystemService(NotificationManager.class);
+                if(nm!=null&&nm.areNotificationsEnabled()){
+                    hidden.add(sbn.getKey());
+                    cancelNotification(sbn.getKey());
+                }
+            }catch(RuntimeException ex){outcome("تم الحفظ لكن تعذر عرض التنبيه");}
         }catch(RuntimeException ex){outcome("تعذر حفظ الرسالة في قاعدة البيانات");}
     }
 }
