@@ -15,13 +15,29 @@ public class NotificationBridge extends NotificationListenerService {
     private static volatile boolean connected=false;
     private static android.content.SharedPreferences prefs(Context c){return c.getSharedPreferences(PREF,MODE_PRIVATE);}
     private static ComponentName component(Context c){return new ComponentName(c,NotificationBridge.class);}
+    static Set<String> sources(Context c){
+        android.content.SharedPreferences p=prefs(c);
+        Set<String> out=new LinkedHashSet<>();
+        Set<String> saved=p.getStringSet("sources",null);
+        if(saved!=null)out.addAll(saved);
+        String legacy=p.getString("source","");
+        if(!legacy.isEmpty()){out.add(legacy);p.edit().putStringSet("sources",new LinkedHashSet<>(out)).remove("source").apply();}
+        return out;
+    }
+    private static void saveSources(Context c,Set<String> set){
+        android.content.SharedPreferences.Editor e=prefs(c).edit().putStringSet("sources",new LinkedHashSet<>(set)).remove("source");
+        if(set.isEmpty())e.remove("start");
+        e.apply();
+    }
     static boolean allowed(Context c){
         NotificationManager nm=c.getSystemService(NotificationManager.class);
         return nm!=null&&nm.isNotificationListenerAccessGranted(component(c));
     }
     static void configure(Activity a){
-        String pkg=prefs(a).getString("source","");
-        String status=pkg.isEmpty()?"لم يتم اختيار تطبيق مصدر":label(a,pkg)+" ("+pkg+")";
+        Set<String> srcs=sources(a);
+        StringBuilder names=new StringBuilder();
+        for(String sp:srcs){if(names.length()>0)names.append("، ");names.append(label(a,sp));}
+        String status=srcs.isEmpty()?"لم يتم اختيار تطبيقات مصدر":srcs.size()+" تطبيق: "+names;
         boolean granted=allowed(a);
         android.widget.ScrollView scroll=new android.widget.ScrollView(a);
         android.widget.LinearLayout content=new android.widget.LinearLayout(a);
@@ -32,7 +48,7 @@ public class NotificationBridge extends NotificationListenerService {
         scroll.addView(content);
         android.widget.TextView description=new android.widget.TextView(a);
         description.setTextSize(15);
-        description.setText("المصدر: "+status+"\nالوصول إلى الإشعارات: "+(granted?"مسموح":"غير مسموح")+"\n\nتُحفظ الإشعارات النصية الجديدة من التطبيق المختار فقط على هذا الجهاز، كرسائل محلية وليست SMS. صلاحية أندرويد نفسها واسعة؛ لا نقرأ محتوى إشعارات التطبيقات الأخرى.");
+        description.setText("المصادر: "+status+"\nالوصول إلى الإشعارات: "+(granted?"مسموح":"غير مسموح")+"\n\nتُحفظ الإشعارات النصية الجديدة من التطبيقات المختارة فقط على هذا الجهاز، كرسائل محلية وليست SMS. صلاحية أندرويد نفسها واسعة؛ لا نقرأ محتوى إشعارات أي تطبيق آخر.");
         content.addView(description,new android.widget.LinearLayout.LayoutParams(-1,-2));
         android.widget.TextView diagnostics=new android.widget.TextView(a);
         diagnostics.setTextSize(14);
@@ -42,13 +58,13 @@ public class NotificationBridge extends NotificationListenerService {
         diagnostics.setText("\nحالة الخدمة: "+state+"\nإشعارات تطبيق الرسائل: "+(canNotify?"مسموحة":"متوقفة")+"\nآخر نتيجة: "+prefs(a).getString("last_status","لم يصل إشعار جديد من المصدر بعد")+"\nآخر رسالة محفوظة: "+(last==0?"لا توجد":java.text.DateFormat.getDateTimeInstance().format(new Date(last))));
         content.addView(diagnostics,new android.widget.LinearLayout.LayoutParams(-1,-2));
         AlertDialog dialog=new Ui.Dlg(a).setTitle("ربط إشعارات تطبيقك").setView(scroll).setNegativeButton("إغلاق",null).create();
-        addOption(a,content,pkg.isEmpty()?"١. اختيار التطبيق المصدر":"تغيير التطبيق المصدر",()->{dialog.dismiss();choose(a);});
+        addOption(a,content,srcs.isEmpty()?"١. اختيار التطبيقات المصدر":"إضافة أو إزالة تطبيقات",()->{dialog.dismiss();choose(a);});
         addOption(a,content,granted?"إدارة صلاحية الوصول إلى الإشعارات":"٢. السماح بالوصول إلى الإشعارات",()->{dialog.dismiss();permission(a);});
         addOption(a,content,"تحديث حالة الربط",()->{dialog.dismiss();checkConnection(a);configure(a);});
         addOption(a,content,"اختبار حفظ رسالة محلية",()->{dialog.dismiss();try(Store db=new Store(a)){String body="اختبار محلي — لم يصدر من التطبيق الأساسي وليس SMS.";long id=db.add(body);Notices.show(a,true,"اختبار الرسائل",body,id);Toast.makeText(a,"تم حفظ رسالة الاختبار؛ افحص صندوق الوارد",Toast.LENGTH_LONG).show();a.sendBroadcast(new Intent("com.local.messages.REFRESH").setPackage(a.getPackageName()));}catch(RuntimeException e){Toast.makeText(a,"تعذر حفظ رسالة الاختبار",Toast.LENGTH_LONG).show();}});
-        if(!pkg.isEmpty())addOption(a,content,"إيقاف الربط",()->{
+        if(!srcs.isEmpty())addOption(a,content,"إيقاف الربط عن كل التطبيقات",()->{
             dialog.dismiss();
-            prefs(a).edit().remove("source").remove("start").apply();
+            saveSources(a,new LinkedHashSet<>());
             new Ui.Dlg(a).setTitle("تم إيقاف الربط").setMessage("الرسائل المحفوظة تبقى كما هي. يمكنك أيضًا سحب صلاحية الوصول إلى الإشعارات من إعدادات أندرويد.").setNegativeButton("إغلاق",null).setPositiveButton("إدارة الصلاحية",(d,w)->permission(a)).show();
         });
         dialog.show();
@@ -90,13 +106,26 @@ public class NotificationBridge extends NotificationListenerService {
         }
         String[] names=choices.keySet().toArray(new String[0]);
         if(names.length==0){Toast.makeText(a,"لم تظهر تطبيقات مستقلة للاختيار",Toast.LENGTH_LONG).show();return;}
-        new Ui.Dlg(a).setTitle("اختر تطبيقك الأساسي").setItems(names,(d,n)->{
-            String pkg=choices.get(names[n]);
-            new Ui.Dlg(a).setTitle("تأكيد المصدر").setMessage("ربط إشعارات "+names[n]+" الجديدة؟ سيتم حفظ النص محليًا مع اسم مصدره الحقيقي. يمكنك إيقاف الربط في أي وقت.").setNegativeButton("إلغاء",null).setPositiveButton("تأكيد",(x,w)->{
-                prefs(a).edit().putString("source",pkg).putLong("start",System.currentTimeMillis()).remove("last_saved").putString("last_status","بانتظار إشعار جديد من المصدر").apply();
-                if(!allowed(a))permission(a);else {checkConnection(a);configure(a);}
-            }).show();
-        }).setNegativeButton("إلغاء",null).show();
+        final Set<String> current=sources(a);
+        final boolean[] checked=new boolean[names.length];
+        for(int i=0;i<names.length;i++)checked[i]=current.contains(choices.get(names[i]));
+        new Ui.Dlg(a).setTitle("اختر التطبيقات المصدر (يمكن أكثر من تطبيق)").setMultiChoiceItems(names,checked,(d,n,on)->checked[n]=on)
+        .setNegativeButton("إلغاء",null)
+        .setPositiveButton("حفظ",(d,w)->{
+            Set<String> chosen=new LinkedHashSet<>();
+            for(int i=0;i<names.length;i++)if(checked[i])chosen.add(choices.get(names[i]));
+            // keep previously saved sources that are no longer listed (e.g. uninstalled/hidden), unless user cleared all
+            for(String old:current)if(!choices.containsValue(old))chosen.add(old);
+            boolean added=!current.containsAll(chosen);
+            saveSources(a,chosen);
+            if(chosen.isEmpty()){Toast.makeText(a,"تم إيقاف الربط",Toast.LENGTH_SHORT).show();configure(a);return;}
+            // only reset the "new notifications only" cutoff when new apps were added
+            android.content.SharedPreferences.Editor e=prefs(a).edit().putString("last_status","بانتظار إشعار جديد من المصادر");
+            if(added)e.putLong("start",System.currentTimeMillis());
+            else if(!prefs(a).contains("start"))e.putLong("start",System.currentTimeMillis());
+            e.apply();
+            if(!allowed(a))permission(a);else {checkConnection(a);configure(a);}
+        }).show();
     }
     private static void permission(Activity a){
         new Ui.Dlg(a).setTitle("السماح بالوصول إلى الإشعارات").setMessage("سيعرض أندرويد تحذيرًا لأن هذه الصلاحية تسمح بالوصول إلى إشعارات الجهاز. التطبيق سيستخدمها فقط لقراءة الإشعارات الجديدة من المصدر الذي اخترته. لا تُرسل البيانات خارج الجهاز. يمكنك سحب الصلاحية في أي وقت.").setNegativeButton("إلغاء",null).setPositiveButton("فتح الإعدادات",(d,n)->{
@@ -104,7 +133,7 @@ public class NotificationBridge extends NotificationListenerService {
         }).show();
     }
     static void checkConnection(Context c){
-        if(allowed(c)&&!connected&&!prefs(c).getString("source","").isEmpty()){
+        if(allowed(c)&&!connected&&!sources(c).isEmpty()){
             try{NotificationListenerService.requestRebind(component(c));}catch(RuntimeException ignored){}
         }
     }
@@ -113,11 +142,11 @@ public class NotificationBridge extends NotificationListenerService {
     private void outcome(String message){prefs(this).edit().putString("last_status",message).apply();}
     private final LinkedHashMap<String,String> seen=new LinkedHashMap<>();
     private final HashSet<String> hidden=new HashSet<>();
-    @Override public void onNotificationRemoved(StatusBarNotification sbn){if(sbn!=null&&prefs(this).getString("source","").equals(sbn.getPackageName())&&!hidden.remove(sbn.getKey()))seen.remove(sbn.getKey());}
+    @Override public void onNotificationRemoved(StatusBarNotification sbn){if(sbn!=null&&sources(this).contains(sbn.getPackageName())&&!hidden.remove(sbn.getKey()))seen.remove(sbn.getKey());}
     @Override public void onNotificationPosted(StatusBarNotification sbn){
         if(sbn==null)return;
-        String source=prefs(this).getString("source","");
-        if(source.isEmpty()||!source.equals(sbn.getPackageName())||source.equals(getPackageName())||!allowed(this))return;
+        String source=sbn.getPackageName();
+        if(source==null||source.equals(getPackageName())||!sources(this).contains(source)||!allowed(this))return;
         if(sbn.getPostTime()<prefs(this).getLong("start",Long.MAX_VALUE)){outcome("إشعار قديم؛ أرسل إشعارًا جديدًا للاختبار");return;}
         Notification n=sbn.getNotification();
         if(n==null||sbn.isOngoing()||(n.flags&Notification.FLAG_GROUP_SUMMARY)!=0||n.visibility==Notification.VISIBILITY_SECRET){outcome("تم تجاهل إشعار مستمر أو تجميعي أو سري");return;}
