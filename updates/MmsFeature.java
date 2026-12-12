@@ -48,7 +48,7 @@ public class MmsFeature extends Activity {
         NotificationManager nm=c.getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("mms","رسائل الوسائط MMS",NotificationManager.IMPORTANCE_DEFAULT));
         if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;
-        PendingIntent pi=PendingIntent.getActivity(c,0,new Intent(c,MmsFeature.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent pi=PendingIntent.getActivity(c,0,new Intent(c,MmsFeature.class).setData(uri(c,id)).putExtra("open_mms_id",id),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         nm.notify("mms",id.hashCode(),new Notification.Builder(c,"mms").setSmallIcon(R.drawable.ic_messages).setContentTitle(label).setContentText(body).setContentIntent(pi).setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).build());
     }
     public static class Files extends ContentProvider{
@@ -77,7 +77,7 @@ public class MmsFeature extends Activity {
                 String id=UUID.nameUUIDFromBytes(raw).toString();if(c.getSharedPreferences(PREF,MODE_PRIVATE).contains(id))return;
                 String address=n.getFrom()==null?"مرسل غير معروف":n.getFrom().getString();
                 JSONObject j=entry(address,"بانتظار التنزيل").put("url",url).put("sub",i.getIntExtra("subscription",SubscriptionManager.getDefaultSmsSubscriptionId())).put("incoming",true);
-                save(c,id,j);notice(c,"رسالة MMS واردة","افتح الرسائل لتنزيل الوسائط",id);
+                save(c,id,j);if(!Extras.blocked(c,address))notice(c,"رسالة MMS واردة","افتح الرسائل لتنزيل الوسائط",id);
             }catch(Exception ignored){}
         }
     }
@@ -93,7 +93,7 @@ public class MmsFeature extends Activity {
     int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
     TextView label(String t){TextView v=new TextView(this);v.setText(t);v.setTextSize(16);v.setPadding(dp(8),dp(8),dp(8),dp(8));return v;}
     Button button(String t,Runnable r){Button b=new Button(this);b.setText(t);b.setOnClickListener(v->r.run());return b;}
-    @Override public void onCreate(Bundle state){super.onCreate(state);if(!Store.isDefault(this)){finish();return;}home();}
+    @Override public void onCreate(Bundle state){super.onCreate(state);if(!Store.isDefault(this)){finish();return;}home();String id=getIntent().getStringExtra("open_mms_id");if(id!=null&&id.matches("[a-f0-9-]{36}"))details(id);else if(getIntent().hasExtra("recipient"))compose();}
     @Override public void onResume(){super.onResume();if(list!=null&&number==null)refresh();}
     void home(){number=null;attachment=null;LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(16),dp(28),dp(16),dp(16));root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         TextView title=label("رسائل الوسائط MMS");title.setTextSize(26);root.addView(title);
@@ -129,7 +129,7 @@ public class MmsFeature extends Activity {
     @Override protected void onPause(){stopAudio();super.onPause();}
     void download(String id){try{if(!Store.isDefault(this))return;JSONObject j=load(this,id);status(this,id,"جارٍ التنزيل");manager(j.optInt("sub",-1)).downloadMultimediaMessage(this,j.getString("url"),uri(this,id),null,result(this,id,"download"));refresh();}catch(Exception e){status(this,id,"تعذر التنزيل");refresh();}}
     void compose(){LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(16),dp(28),dp(16),dp(16));root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        root.addView(label("رسالة MMS جديدة"));number=new EditText(this);number.setHint("رقم المستلم");number.setInputType(android.text.InputType.TYPE_CLASS_PHONE);root.addView(number);message=new EditText(this);message.setHint("نص الرسالة");message.setMinLines(3);root.addView(message);selection=label("لا توجد صورة");root.addView(selection);root.addView(button("اختيار صورة JPEG أو PNG",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE),21)));
+        root.addView(label("رسالة MMS جديدة"));number=new EditText(this);number.setHint("رقم المستلم");number.setInputType(android.text.InputType.TYPE_CLASS_PHONE);number.setText(getIntent().getStringExtra("recipient"));root.addView(number);message=new EditText(this);message.setHint("نص الرسالة");message.setMinLines(3);root.addView(message);selection=label("لا توجد صورة");root.addView(selection);root.addView(button("اختيار صورة JPEG أو PNG",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE),21)));
         root.addView(button("اختيار تسجيل صوتي",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*").addCategory(Intent.CATEGORY_OPENABLE),22)));root.addView(button("تسجيل صوت",()->{try{startActivityForResult(new Intent(android.provider.MediaStore.Audio.Media.RECORD_SOUND_ACTION),23);}catch(ActivityNotFoundException e){Toast.makeText(this,"لا يوجد مسجل صوت؛ اختر تسجيلًا محفوظًا",Toast.LENGTH_LONG).show();}}));
         root.addView(button("إرسال MMS",()->{String n=number.getText().toString().replace(" ",""),m=message.getText().toString();if(!n.matches("[+]?[0-9]{3,20}")||(m.trim().isEmpty()&&attachment==null)){Toast.makeText(this,"أدخل رقمًا ونصًا أو صورة",Toast.LENGTH_SHORT).show();return;}Uri chosen=attachment;new AlertDialog.Builder(this).setTitle("تأكيد الإرسال").setMessage("إرسال رسالة وسائط إلى "+n+"؟ قد تطبق رسوم من شركة الاتصالات.").setNegativeButton("إلغاء",null).setPositiveButton("إرسال",(d,w)->send(n,m,chosen)).show();}));root.addView(button("رجوع",this::home));setContentView(root);
     }
