@@ -28,10 +28,19 @@ jobs:
           s = p.read_text()
           if 'android.permission.READ_CONTACTS' not in s:
               s = s.replace('<application', '<uses-permission android:name="android.permission.READ_CONTACTS"/>\n    <application', 1)
+          for permission in ('READ_PHONE_STATE', 'RECEIVE_BOOT_COMPLETED'):
+              if 'android.permission.' + permission not in s:
+                  s = s.replace('<application', '<uses-permission android:name="android.permission.' + permission + '"/>\n    <application', 1)
+          notices = Path('android-project/app/src/main/java/com/local/messages/Notices.java')
+          ns = notices.read_text()
+          ns = ns.replace('long id){String channel', 'long id){if(!local && Extras.blocked(c,title))return;String channel')
+          notices.write_text(ns)
           assert 'android:name=".MmsReceiver"' in s
           s = s.replace('android:name=".MmsReceiver"', 'android:name=".MmsFeature$Push"')
           s = s.replace('</application>', '''
               <activity android:name=".MmsFeature" android:exported="false"/>
+              <receiver android:name=".Extras$Scheduled" android:exported="false"/>
+              <receiver android:name=".Extras$Boot" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter></receiver>
               <receiver android:name=".MmsFeature$Result" android:exported="false"/>
               <provider android:name=".MmsFeature$Files" android:authorities="com.local.messages.mmsfiles" android:exported="false" android:grantUriPermissions="true"/>
           </application>''')
