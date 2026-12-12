@@ -295,7 +295,7 @@ public class MainActivity extends Activity {
             boolean blocked=!m.local&&Extras.blocked(this,m.address);if(!match||(filter==3?!blocked:blocked)||(filter!=3&&filter!=4&&(filter==2?!archived:archived))||(filter==1&&unread==0)||(filter==4&&!group.stream().anyMatch(this::isStarred)))continue;
             LinearLayout row=horizontal();row.setPadding(dp(16),dp(11),dp(16),dp(11));row.setMinimumHeight(dp(82));
             android.util.TypedValue ripple=new android.util.TypedValue();if(getTheme().resolveAttribute(android.R.attr.selectableItemBackground,ripple,true))row.setBackgroundResource(ripple.resourceId);
-            String display=m.local?(notificationSource(m).isEmpty()?"الرسائل المحلية":notificationSource(m)):title(m);
+            String display=title(m);
             View avatar;
             if(m.local){
                 Glyph person=new Glyph("person",darkMode?color("#AAB0BA"):color("#AEB3B8"));
@@ -307,7 +307,7 @@ public class MainActivity extends Activity {
             row.addView(avatar,new LinearLayout.LayoutParams(dp(54),dp(54)));
             LinearLayout body=vertical();body.setGravity(Gravity.CENTER_VERTICAL);body.setPadding(dp(14),0,dp(8),0);
             TextView sender=text((flag("pin",k)?"★ ":"")+display,17,ink,unread>0);sender.setMaxLines(1);sender.setEllipsize(TextUtils.TruncateAt.END);sender.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);body.addView(sender);
-            TextView preview=text(bodyWithoutRepeatedHeading(m,title(m)),15,unread>0?ink:muted,unread>0);preview.setMaxLines(1);preview.setEllipsize(TextUtils.TruncateAt.END);preview.setPadding(0,dp(5),0,0);body.addView(preview);
+            TextView preview=text(bodyWithoutRepeatedHeading(m,display),15,unread>0?ink:muted,unread>0);preview.setMaxLines(1);preview.setEllipsize(TextUtils.TruncateAt.END);preview.setPadding(0,dp(5),0,0);body.addView(preview);
             row.addView(body,new LinearLayout.LayoutParams(0,-2,1));
             LinearLayout meta=vertical();meta.setGravity(Gravity.END);TextView date=text(shortTime(m.date),11,muted,false);date.setGravity(Gravity.END);date.setMaxWidth(dp(72));meta.addView(date);
             if(unread>0){View dot=new View(this);dot.setBackground(shape(accent,12));dot.setContentDescription(unread+" رسائل غير مقروءة");LinearLayout.LayoutParams dotP=new LinearLayout.LayoutParams(dp(8),dp(8));dotP.topMargin=dp(7);meta.addView(dot,dotP);}row.addView(meta);
