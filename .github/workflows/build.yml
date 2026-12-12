@@ -31,10 +31,15 @@ jobs:
           for permission in ('READ_PHONE_STATE', 'RECEIVE_BOOT_COMPLETED'):
               if 'android.permission.' + permission not in s:
                   s = s.replace('<application', '<uses-permission android:name="android.permission.' + permission + '"/>\n    <application', 1)
+          if '<queries' not in s:
+              s = s.replace('<application', '<queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries>\n    <application', 1)
+          else:
+              s = s.replace('</queries>', '<intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries>', 1)
           assert 'android:name=".MmsReceiver"' in s
           s = s.replace('android:name=".MmsReceiver"', 'android:name=".MmsFeature$Push"')
           s = s.replace('</application>', '''
               <activity android:name=".MmsFeature" android:exported="false"/>
+              <service android:name=".NotificationBridge" android:label="الرسائل — ربط الإشعارات" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>
               <receiver android:name=".DeliveryReceiver" android:exported="false"/>
               <receiver android:name=".Extras$Scheduled" android:exported="false"/>
               <receiver android:name=".Extras$Boot" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter></receiver>
@@ -67,6 +72,8 @@ jobs:
           assert receivers['.SmsReceiver'].get(ns+'permission') == 'android.permission.BROADCAST_SMS'
           assert receivers['.MmsFeature$Push'].get(ns+'permission') == 'android.permission.BROADCAST_WAP_PUSH'
           assert app.get(ns+'allowBackup') == 'false'
+          bridge = next(e for e in app.findall('service') if e.get(ns+'name') == '.NotificationBridge')
+          assert bridge.get(ns+'permission') == 'android.permission.BIND_NOTIFICATION_LISTENER_SERVICE'
           PY
 
       - name: Fetch pinned AOSP MMS PDU library
