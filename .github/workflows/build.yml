@@ -26,6 +26,8 @@ jobs:
           from pathlib import Path
           p = Path('android-project/app/src/main/AndroidManifest.xml')
           s = p.read_text()
+          if 'android.permission.READ_CONTACTS' not in s:
+              s = s.replace('<application', '<uses-permission android:name="android.permission.READ_CONTACTS"/>\n    <application', 1)
           assert 'android:name=".MmsReceiver"' in s
           s = s.replace('android:name=".MmsReceiver"', 'android:name=".MmsFeature$Push"')
           s = s.replace('</application>', '''
