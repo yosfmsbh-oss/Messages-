@@ -5,8 +5,8 @@ final class Notices {
         showInternal(c,local,title,body,id,false);
     }
     static void showForwarded(Context c,String source,String heading,String body,long id){
-        String displayTitle=heading.trim().isEmpty()?source:heading;
-        String displayBody=body.trim().isEmpty()?source:source+" · "+body;
+        String displayTitle=heading.trim().isEmpty()?"رسالة جديدة":heading;
+        String displayBody=body.trim().isEmpty()?"":body;
         showInternal(c,true,displayTitle,displayBody,id,true);
     }
     private static void showInternal(Context c,boolean local,String title,String body,long id,boolean forwarded){
