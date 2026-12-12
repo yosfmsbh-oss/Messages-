@@ -108,6 +108,15 @@ public class MainActivity extends Activity {
         String value=m.body==null?"":m.body;
         return notificationSource(m).isEmpty()?value:value.substring(value.indexOf((char)10)+1);
     }
+    private String bodyWithoutRepeatedHeading(Store.Item m,String visibleHeading){
+        String content=displayBody(m);
+        if(!m.local||notificationSource(m).isEmpty()||visibleHeading==null)return content;
+        int split=content.indexOf((char)10);
+        if(split<=0)return content;
+        if(!content.substring(0,split).trim().equals(visibleHeading.trim()))return content;
+        String rest=content.substring(split+1);
+        return rest.trim().isEmpty()?content:rest;
+    }
     private String localCaption(Store.Item m){
         String source=notificationSource(m);return source.isEmpty()?"محلية":"محلية · "+source;
     }
@@ -294,7 +303,7 @@ public class MainActivity extends Activity {
             row.addView(avatar,new LinearLayout.LayoutParams(dp(54),dp(54)));
             LinearLayout body=vertical();body.setGravity(Gravity.CENTER_VERTICAL);body.setPadding(dp(14),0,dp(8),0);
             TextView sender=text((flag("pin",k)?"★ ":"")+display,17,ink,unread>0);sender.setMaxLines(1);sender.setEllipsize(TextUtils.TruncateAt.END);sender.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);body.addView(sender);
-            TextView preview=text((m.local?("رسالة محلية · "+(notificationSource(m).isEmpty()?"":notificationSource(m)+" · ")):"")+displayBody(m),15,unread>0?ink:muted,unread>0);preview.setMaxLines(1);preview.setEllipsize(TextUtils.TruncateAt.END);preview.setPadding(0,dp(5),0,0);body.addView(preview);
+            TextView preview=text((m.local?("رسالة محلية · "+(notificationSource(m).isEmpty()?"":notificationSource(m)+" · ")):"")+bodyWithoutRepeatedHeading(m,display),15,unread>0?ink:muted,unread>0);preview.setMaxLines(1);preview.setEllipsize(TextUtils.TruncateAt.END);preview.setPadding(0,dp(5),0,0);body.addView(preview);
             row.addView(body,new LinearLayout.LayoutParams(0,-2,1));
             LinearLayout meta=vertical();meta.setGravity(Gravity.END);TextView date=text(shortTime(m.date),11,muted,false);date.setGravity(Gravity.END);date.setMaxWidth(dp(72));meta.addView(date);
             if(unread>0){View dot=new View(this);dot.setBackground(shape(accent,12));dot.setContentDescription(unread+" رسائل غير مقروءة");LinearLayout.LayoutParams dotP=new LinearLayout.LayoutParams(dp(8),dp(8));dotP.topMargin=dp(7);meta.addView(dot,dotP);}row.addView(meta);
@@ -446,7 +455,8 @@ public class MainActivity extends Activity {
     private void refreshThreadMessages(boolean initial){
         if(active==null||!active.equals(renderedThread)||rows==null)return;
         List<Store.Item> items=thread(active);if(items.isEmpty()){home();return;}
-        if(localThreadTitle!=null&&items.get(0).local)localThreadTitle.setText(title(items.get(0)));
+        String visibleHeading=title(items.get(0));
+        if(localThreadTitle!=null&&items.get(0).local)localThreadTitle.setText(visibleHeading);
         final ScrollView view=scroller;
         int previous=view.getScrollY();
         boolean follow=initial||rows.getHeight()-view.getHeight()-previous<dp(90);
@@ -457,7 +467,7 @@ public class MainActivity extends Activity {
             boolean sent=!m.local&&m.type!=Telephony.Sms.MESSAGE_TYPE_INBOX;
             LinearLayout wrap=vertical();wrap.setGravity(sent?Gravity.END:Gravity.START);
             LinearLayout bubble=vertical();bubble.setPadding(dp(16),dp(13),dp(16),dp(13));bubble.setBackground(shape(sent?soft:(darkMode?color("#303238"):color("#ECECF1")),24));
-            TextView body=text(displayBody(m),prefs.getInt("message_text_size",16),ink,false);body.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);body.setLineSpacing(dp(3),1f);body.setMaxWidth(Math.max(dp(110),(int)(getResources().getDisplayMetrics().widthPixels*0.78)-dp(32)));body.setGravity(Gravity.START);bubble.addView(body,new LinearLayout.LayoutParams(-2,-2));
+            TextView body=text(bodyWithoutRepeatedHeading(m,visibleHeading),prefs.getInt("message_text_size",16),ink,false);body.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);body.setLineSpacing(dp(3),1f);body.setMaxWidth(Math.max(dp(110),(int)(getResources().getDisplayMetrics().widthPixels*0.78)-dp(32)));body.setGravity(Gravity.START);bubble.addView(body,new LinearLayout.LayoutParams(-2,-2));
             wrap.addView(bubble,new LinearLayout.LayoutParams(-2,-2));bubble.setOnLongClickListener(v->{messageMenu(m);return true;});
             String stamp=DateFormat.getTimeInstance(DateFormat.SHORT,new Locale("ar")).format(new Date(m.date));
             TextView meta=text((isStarred(m)?"★ · ":"")+stamp+" · "+(m.local?localCaption(m):sent?status(m):"SMS"),11,muted,false);meta.setPadding(dp(7),dp(4),dp(7),0);wrap.addView(meta,new LinearLayout.LayoutParams(-2,-2));add(rows,wrap,12);
