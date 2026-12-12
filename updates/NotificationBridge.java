@@ -105,7 +105,7 @@ public class NotificationBridge extends NotificationListenerService {
         if(source.isEmpty()||!source.equals(sbn.getPackageName())||source.equals(getPackageName())||!allowed(this))return;
         if(sbn.getPostTime()<prefs(this).getLong("start",Long.MAX_VALUE)){outcome("إشعار قديم؛ أرسل إشعارًا جديدًا للاختبار");return;}
         Notification n=sbn.getNotification();
-        if(n==null||sbn.isOngoing()||(n.flags&Notification.FLAG_GROUP_SUMMARY)!=0||n.visibility==Notification.VISIBILITY_SECRET){outcome("تم تجاهل إشعار مستمر أو تجميعي أو سري");return;}
+        if(n==null||(n.flags&Notification.FLAG_GROUP_SUMMARY)!=0||n.visibility==Notification.VISIBILITY_SECRET){outcome("تم تجاهل إشعار تجميعي أو سري");return;}
         Bundle e=n.extras;if(e==null){outcome("لا يوجد نص متاح في الإشعار");return;}
         CharSequence title=e.getCharSequence(Notification.EXTRA_TITLE);
         CharSequence body=e.getCharSequence(Notification.EXTRA_BIG_TEXT);
