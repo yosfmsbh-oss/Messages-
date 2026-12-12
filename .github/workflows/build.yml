@@ -59,17 +59,12 @@ jobs:
           s = re.sub(r'(<application\b[^>]*?)android:icon="[^"]+"', r'\1android:icon="@drawable/ic_messages_launcher"', s, count=1)
           s = re.sub(r'(<application\b[^>]*?)android:roundIcon="[^"]+"', r'\1android:roundIcon="@drawable/ic_messages_launcher"', s, count=1)
           p.write_text(s)
-          icon = Path('android-project/app/src/main/res/drawable/ic_messages_launcher.xml')
+          import base64
+          old_icon = Path('android-project/app/src/main/res/drawable/ic_messages_launcher.xml')
+          old_icon.unlink(missing_ok=True)
+          icon = Path('android-project/app/src/main/res/drawable-nodpi/ic_messages_launcher.png')
           icon.parent.mkdir(parents=True, exist_ok=True)
-          icon.write_text('''<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-              <path android:pathData="M54,1 C90,1 107,17 107,54 C107,91 90,107 54,107 C18,107 1,91 1,54 C1,17 18,1 54,1 Z">
-                  <aapt:attr name="android:fillColor"><gradient android:startX="54" android:startY="1" android:endX="54" android:endY="108" android:startColor="#F6F6F7" android:endColor="#E0E3E9" android:type="linear"/></aapt:attr>
-              </path>
-              <path android:fillColor="#2463CA" android:pathData="M35,24 L61,24 C74,24 84,34 84,47 C84,59 74,69 61,69 L35,69 C22,69 13,59 13,47 C13,34 22,24 35,24 Z"/>
-              <path android:pathData="M43,33 L68,33 C82,33 92,43 92,56 C92,69 82,79 68,79 L61,79 L61,88 Q61,92 57,90 L34,75 C25,70 20,63 20,55 C20,43 30,33 43,33 Z">
-                  <aapt:attr name="android:fillColor"><gradient android:startX="54" android:startY="33" android:endX="54" android:endY="91" android:type="linear" android:startColor="#8999EE" android:centerColor="#1688E8" android:endColor="#0074CB"/></aapt:attr>
-              </path>
-          </vector>''')
+          icon.write_bytes(base64.b64decode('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', validate=True))
           import xml.etree.ElementTree as ET
           tree = ET.fromstring(s)
           ns = '{http://schemas.android.com/apk/res/android}'
