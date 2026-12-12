@@ -41,7 +41,16 @@ jobs:
               <receiver android:name=".MmsFeature$Result" android:exported="false"/>
               <provider android:name=".MmsFeature$Files" android:authorities="com.local.messages.mmsfiles" android:exported="false" android:grantUriPermissions="true"/>
           </application>''')
+          import re
+          s = re.sub(r'(<application\b[^>]*?)android:icon="[^"]+"', r'\1android:icon="@drawable/ic_messages_launcher"', s, count=1)
+          s = re.sub(r'(<application\b[^>]*?)android:roundIcon="[^"]+"', r'\1android:roundIcon="@drawable/ic_messages_launcher"', s, count=1)
           p.write_text(s)
+          icon = Path('android-project/app/src/main/res/drawable/ic_messages_launcher.xml')
+          icon.parent.mkdir(parents=True, exist_ok=True)
+          icon.write_text('''<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#D8E5FF" android:pathData="M54,3 A51,51 0,1 1,54 105 A51,51 0,1 1,54 3"/>
+              <path android:fillColor="#00000000" android:strokeColor="#315A9D" android:strokeWidth="5.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M48,32 L62,32 C75,32 81,42 81,51 C81,62 74,69 62,69 L52,69 L52,81 L34,64 C19,48 31,32 48,32 Z"/>
+          </vector>''')
           import xml.etree.ElementTree as ET
           tree = ET.fromstring(s)
           ns = '{http://schemas.android.com/apk/res/android}'
