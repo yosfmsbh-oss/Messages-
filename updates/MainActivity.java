@@ -297,7 +297,17 @@ public class MainActivity extends Activity {
             android.util.TypedValue ripple=new android.util.TypedValue();if(getTheme().resolveAttribute(android.R.attr.selectableItemBackground,ripple,true))row.setBackgroundResource(ripple.resourceId);
             String display=title(m);
             View avatar;
-            if(m.local){Glyph localIcon=new Glyph("message",accent);localIcon.setBackground(shape(soft,50));avatar=localIcon;}
+            if(m.local){
+                FrameLayout localAvatar=new FrameLayout(this);
+                Glyph person=new Glyph("person",darkMode?color("#AAB0BA"):color("#AEB3B8"));
+                person.setBackground(shape(darkMode?color("#32353B"):color("#EDEEF1"),50));
+                localAvatar.addView(person,new FrameLayout.LayoutParams(-1,-1));
+                TextView label=text("محلي",9,onAccent,true);label.setGravity(Gravity.CENTER);
+                label.setBackground(shape(accent,12));label.setPadding(dp(5),dp(1),dp(5),dp(1));
+                FrameLayout.LayoutParams badgeParams=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+                localAvatar.addView(label,badgeParams);
+                localAvatar.setContentDescription("إشعار محلي وليس SMS");avatar=localAvatar;
+            }
             else if(m.address!=null&&!display.equals(m.address)&&!display.isEmpty()){int[] palette={0xFF6888BE,0xFFF3989E,0xFF9C91E8,0xFF66B78C,0xFFF5BF65};TextView initial=text(display.substring(0,1),23,Color.WHITE,false);initial.setGravity(Gravity.CENTER);initial.setBackground(shape(palette[Math.floorMod(display.hashCode(),palette.length)],50));avatar=initial;}
             else {Glyph person=new Glyph("person",darkMode?color("#AAB0BA"):color("#AEB3B8"));person.setBackground(shape(darkMode?color("#32353B"):color("#EDEEF1"),50));avatar=person;}
             row.addView(avatar,new LinearLayout.LayoutParams(dp(54),dp(54)));
