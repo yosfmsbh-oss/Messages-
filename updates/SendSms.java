@@ -2,7 +2,7 @@ package com.local.messages;
 import android.app.*;import android.content.*;import android.net.Uri;import android.provider.Telephony;import android.telephony.*;import java.util.*;
 
 final class SendSms {
-    static SmsManager manager(Context c,int sub){return SubscriptionManager.isValidSubscriptionId(sub)?c.getSystemService(SmsManager.class).createForSubscriptionId(sub):c.getSystemService(SmsManager.class);}
+    static SmsManager manager(Context c,int sub){return SubscriptionManager.isValidSubscriptionId(sub)?(android.os.Build.VERSION.SDK_INT>=31?c.getSystemService(SmsManager.class).createForSubscriptionId(sub):SmsManager.getSmsManagerForSubscriptionId(sub)):c.getSystemService(SmsManager.class);}
     static void send(Context c,String addr,String body){send(c,addr,body,c.getSharedPreferences("conversation_settings",0).getInt("sms_sim",-1));}
     static void send(Context c,String addr,String body,int sub){
         if(!Store.isDefault(c))throw new IllegalStateException("عيّن التطبيق كافتراضي أولاً");
