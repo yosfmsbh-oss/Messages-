@@ -52,10 +52,24 @@ public class NotificationBridge extends NotificationListenerService {
             new AlertDialog.Builder(a).setTitle("تم إيقاف الربط").setMessage("الرسائل المحفوظة تبقى كما هي. يمكنك أيضًا سحب صلاحية الوصول إلى الإشعارات من إعدادات أندرويد.").setNegativeButton("إغلاق",null).setPositiveButton("إدارة الصلاحية",(d,w)->permission(a)).show();
         });
         dialog.show();
+        boolean dark=isDark(a);float d=a.getResources().getDisplayMetrics().density;
+        android.graphics.drawable.GradientDrawable card=new android.graphics.drawable.GradientDrawable();
+        card.setColor(android.graphics.Color.parseColor(dark?"#2B2B30":"#F0F4F9"));card.setCornerRadius(28*d);
+        dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(card,Math.round(16*d)));
+        dialog.getWindow().getDecorView().setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(android.graphics.Color.parseColor(dark?"#A8C7FA":"#0B57D0"));
+    }
+    private static boolean isDark(Activity a){
+        return (a.getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
     }
     private static void addOption(Activity a,android.widget.LinearLayout content,String title,Runnable action){
         android.widget.Button button=new android.widget.Button(a);
         button.setText(title);button.setTextSize(15);button.setAllCaps(false);
+        boolean dark=isDark(a);float d=a.getResources().getDisplayMetrics().density;
+        android.graphics.drawable.GradientDrawable pill=new android.graphics.drawable.GradientDrawable();
+        pill.setColor(android.graphics.Color.parseColor(dark?"#004A77":"#D3E3FD"));pill.setCornerRadius(24*d);
+        button.setBackground(pill);button.setStateListAnimator(null);button.setMinHeight(Math.round(48*d));
+        button.setTextColor(android.graphics.Color.parseColor(dark?"#C2E7FF":"#041E49"));
         button.setOnClickListener(v->action.run());
         android.widget.LinearLayout.LayoutParams lp=new android.widget.LinearLayout.LayoutParams(-1,-2);
         lp.topMargin=Math.round(8*a.getResources().getDisplayMetrics().density);

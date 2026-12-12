@@ -134,12 +134,15 @@ public class MainActivity extends Activity {
         darkMode=dark;
         if(dark)setTheme(android.R.style.Theme_Material_NoActionBar);
         super.onCreate(state);
-        bg=color(dark?"#131314":"#F8FAFD");panel=color(dark?"#1E1F20":"#FFFFFF");ink=color(dark?"#E3E3E3":"#1F1F1F");muted=color(dark?"#C4C7C5":"#444746");accent=color(dark?"#A8C7FA":"#0B57D0");soft=color(dark?"#004A77":"#D3E3FD");onAccent=color(dark?"#062E6F":"#FFFFFF");
+        bg=color(dark?"#131316":"#FFFFFF");panel=color(dark?"#1F1F23":"#F0F4F9");ink=color(dark?"#E3E3E3":"#1F1F1F");muted=color(dark?"#C4C7C5":"#444746");accent=color(dark?"#A8C7FA":"#0B57D0");soft=color(dark?"#004A77":"#D3E3FD");onAccent=color(dark?"#062E6F":"#FFFFFF");
         prefs=getSharedPreferences("conversation_settings",MODE_PRIVATE);
         getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         home();handleIntent(getIntent());
     }
+    private void chrome(int c){root.setBackgroundColor(c);getWindow().setStatusBarColor(c);}
+    private GradientDrawable topCard(int c){GradientDrawable d=shape(c,28);d.setCornerRadii(new float[]{dp(28),dp(28),dp(28),dp(28),0,0,0,0});return d;}
     private void base(){
+        getWindow().setStatusBarColor(bg);
         root=vertical();root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);root.setBackgroundColor(bg);root.setPadding(dp(16),dp(12),dp(16),dp(12));setContentView(root);
         if(Build.VERSION.SDK_INT>=30){root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets a=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(16)+a.left,dp(12)+a.top,dp(16)+a.right,dp(12)+a.bottom);return WindowInsets.CONSUMED;});root.requestApplyInsets();}
     }
@@ -163,6 +166,14 @@ public class MainActivity extends Activity {
             else if("send".equals(kind)){android.graphics.Path path=new android.graphics.Path();path.moveTo(36,24);path.lineTo(12,12);path.lineTo(17,24);path.lineTo(12,36);path.close();canvas.drawPath(path,p);canvas.drawLine(17,24,36,24,p);}
             else if("plus".equals(kind)){canvas.drawCircle(24,24,15,p);canvas.drawLine(24,15,24,33,p);canvas.drawLine(15,24,33,24,p);}
             else if("phone".equals(kind)){android.graphics.Path path=new android.graphics.Path();path.moveTo(13,11);path.lineTo(20,11);path.lineTo(23,19);path.lineTo(19,23);path.quadTo(22,29,28,31);path.lineTo(32,27);path.lineTo(39,30);path.lineTo(39,37);path.quadTo(18,42,11,20);path.quadTo(10,14,13,11);path.close();p.setStyle(android.graphics.Paint.Style.FILL);canvas.drawPath(path,p);}
+            else if("close".equals(kind)){canvas.drawLine(13,13,35,35,p);canvas.drawLine(35,13,13,35,p);}
+            else if("archive".equals(kind)){canvas.drawRoundRect(9,9,39,39,3,3,p);canvas.drawLine(9,17,39,17,p);canvas.drawLine(24,22,24,33,p);canvas.drawLine(19,28,24,33,p);canvas.drawLine(29,28,24,33,p);}
+            else if("block".equals(kind)){canvas.drawCircle(24,24,15,p);canvas.drawLine(13,13,35,35,p);}
+            else if("check".equals(kind)){canvas.drawLine(9,25,19,35,p);canvas.drawLine(19,35,39,14,p);}
+            else if("clock".equals(kind)){canvas.drawCircle(24,24,15,p);canvas.drawLine(24,14,24,24,p);canvas.drawLine(24,24,31,29,p);}
+            else if("gear".equals(kind)){canvas.drawCircle(24,24,11,p);canvas.drawCircle(24,24,4,p);for(int j=0;j<8;j++){double r=j*Math.PI/4;canvas.drawLine(24+(float)Math.cos(r)*11,24+(float)Math.sin(r)*11,24+(float)Math.cos(r)*16,24+(float)Math.sin(r)*16,p);}}
+            else if("star".equals(kind)){android.graphics.Path path=new android.graphics.Path();for(int j=0;j<10;j++){double r=-Math.PI/2+j*Math.PI/5;float len=j%2==0?17:7.5f,x=24+(float)Math.cos(r)*len,y=25+(float)Math.sin(r)*len;if(j==0)path.moveTo(x,y);else path.lineTo(x,y);}path.close();canvas.drawPath(path,p);}
+            else if("text".equals(kind)){canvas.drawLine(11,12,37,12,p);canvas.drawLine(24,12,24,37,p);}
             else if("image".equals(kind)){canvas.drawRoundRect(11,11,37,37,4,4,p);canvas.drawCircle(19,19,3,p);canvas.drawLine(12,31,23,23,p);canvas.drawLine(23,23,36,34,p);}
             else if("message".equals(kind)){android.graphics.Path path=new android.graphics.Path();path.moveTo(20,12);path.lineTo(30,12);path.quadTo(39,12,39,22);path.quadTo(39,31,30,31);path.lineTo(23,31);path.lineTo(23,39);path.lineTo(12,28);path.quadTo(6,21,13,15);path.quadTo(16,12,20,12);path.close();canvas.drawPath(path,p);}
             else {p.setStyle(android.graphics.Paint.Style.FILL);canvas.drawCircle(24,17,7,p);canvas.drawRoundRect(12,25,36,38,9,9,p);}
@@ -173,10 +184,35 @@ public class MainActivity extends Activity {
         Glyph v=new Glyph(kind,ink);v.setContentDescription(description);v.setFocusable(true);v.setClickable(true);v.setOnClickListener(x->action.run());return v;
     }
     private void homeMenu(View anchor){
-        PopupMenu menu=new PopupMenu(this,anchor);
-        String[] labels={"جميع المحادثات","غير المقروءة","المؤرشفة","المحظورة","رسائل الوسائط MMS","رسائل MMS المحفوظة","الرسائل المجدولة","الإعدادات","الرسائل المميزة بنجمة","حجم خط المحادثة"};
-        for(int i=0;i<labels.length;i++)menu.getMenu().add(0,i,i,labels[i]);
-        menu.setOnMenuItemClickListener(item->{int n=item.getItemId();if(n<=3){filter=n;home();}else if(n==4){if(Store.isDefault(this))startActivity(new Intent(this,MmsFeature.class));else requestRole();}else if(n==5)openSavedMms();else if(n==6)Extras.scheduledList(this);else if(n==8)showStarred();else if(n==9)chooseTextSize();else settings();return true;});menu.show();
+        final Dialog sheet=new Dialog(this,darkMode?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
+        int back=color(darkMode?"#29292D":"#E9EEF6");
+        LinearLayout page=vertical();page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);page.setBackgroundColor(back);page.setFitsSystemWindows(true);
+        LinearLayout header=horizontal();header.setPadding(dp(16),dp(8),dp(12),dp(8));header.setBackgroundColor(color(darkMode?"#343438":"#DDE3EC"));
+        Glyph avatar=new Glyph("person",onAccent);avatar.setBackground(shape(accent,50));header.addView(avatar,new LinearLayout.LayoutParams(dp(30),dp(30)));
+        TextView name=text("الرسائل",17,ink,false);name.setPadding(dp(12),0,0,0);header.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        header.addView(iconButton("close","إغلاق",sheet::dismiss),new LinearLayout.LayoutParams(dp(48),dp(48)));page.addView(header);
+        LinearLayout list=vertical();list.setPadding(dp(16),dp(4),dp(16),dp(24));
+        menuGroup(list,sheet,new String[][]{{"message","جميع المحادثات"},{"message","غير المقروءة"},{"archive","الرسائل المؤرشفة"},{"block","الرسائل المحظورة"},{"star","الرسائل المميزة بنجمة"},{"check","وضع علامة \"مقروءة\" على كل الرسائل"}},new Runnable[]{()->{filter=0;home();},()->{filter=1;home();},()->{filter=2;home();},()->{filter=3;home();},this::showStarred,this::markAllRead});
+        menuGroup(list,sheet,new String[][]{{"image","رسائل الوسائط MMS"},{"image","رسائل MMS المحفوظة"},{"clock","الرسائل المجدولة"}},new Runnable[]{()->{if(Store.isDefault(this))startActivity(new Intent(this,MmsFeature.class));else requestRole();},this::openSavedMms,()->Extras.scheduledList(this)});
+        menuGroup(list,sheet,new String[][]{{"text","حجم خط المحادثة"},{"gear","إعدادات الرسائل"}},new Runnable[]{this::chooseTextSize,this::settings});
+        ScrollView scroll=new ScrollView(this);scroll.addView(list);page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        sheet.setContentView(page);sheet.getWindow().setStatusBarColor(back);sheet.getWindow().setNavigationBarColor(back);
+        if(!darkMode)sheet.getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        sheet.show();
+    }
+    private void menuGroup(LinearLayout list,Dialog sheet,String[][] items,Runnable[] actions){
+        for(int i=0;i<items.length;i++){
+            final Runnable action=actions[i];LinearLayout row=horizontal();row.setPadding(dp(16),dp(8),dp(16),dp(8));row.setMinimumHeight(dp(58));
+            GradientDrawable d=shape(color(darkMode?"#18181B":"#FFFFFF"),4);float top=dp(i==0?28:4),end=dp(i==items.length-1?28:4);d.setCornerRadii(new float[]{top,top,top,top,end,end,end,end});row.setBackground(d);
+            row.addView(new Glyph(items[i][0],muted),new LinearLayout.LayoutParams(dp(26),dp(26)));
+            TextView label=text(items[i][1],15,ink,false);label.setPadding(dp(14),0,0,0);row.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+            row.setClickable(true);row.setFocusable(true);row.setOnClickListener(v->{sheet.dismiss();action.run();});
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(i==0?14:2);list.addView(row,lp);
+        }
+    }
+    private void markAllRead(){
+        Set<String> keys=new LinkedHashSet<>();for(Store.Item m:all())if(!m.read)keys.add(key(m));
+        for(String k:keys)markThread(k);home();
     }
     private void newMessage(){
         if(!Store.isDefault(this)||!smsReady()){afterActivation=this::newMessage;requestRole();return;}
@@ -198,12 +234,12 @@ public class MainActivity extends Activity {
         return "الشريحة الافتراضية";
     }
     private void openRecipients(String initial){
-        recipientScreen=true;composingNew=false;active=null;renderedThread=null;base();
+        recipientScreen=true;composingNew=false;active=null;renderedThread=null;base();chrome(color(darkMode?"#1F1F23":"#FFFFFF"));
         LinearLayout header=horizontal();header.addView(iconButton("back","رجوع",this::home),new LinearLayout.LayoutParams(dp(48),dp(48)));
         TextView title=text("محادثة جديدة",23,ink,false);header.addView(title,new LinearLayout.LayoutParams(0,dp(52),1));title.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);add(root,header,14);
-        LinearLayout form=vertical();form.setPadding(dp(16),dp(10),dp(16),dp(12));form.setBackground(shape(panel,28));
-        LinearLayout to=horizontal();to.addView(text("إلى:",16,ink,false));recipientField=new EditText(this);recipientField.setSingleLine(true);recipientField.setTextColor(ink);recipientField.setHintTextColor(muted);recipientField.setTextSize(15);recipientField.setBackgroundColor(Color.TRANSPARENT);recipientField.setHint("البحث بالاسم أو رقم الهاتف");recipientField.setText(initial);recipientField.setPadding(dp(10),dp(12),dp(10),dp(12));to.addView(recipientField,new LinearLayout.LayoutParams(0,-2,1));form.addView(to);
-        LinearLayout via=horizontal();via.addView(text("عبر:",14,muted,false));TextView sim=button(selectedSimLabel(),()->Extras.simPicker(this),false);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-2,-2);sp.setMarginStart(dp(10));via.addView(sim,sp);form.addView(via);add(root,form,16);
+        LinearLayout form=vertical();form.setPadding(dp(16),dp(10),dp(16),dp(12));form.setBackground(shape(color(darkMode?"#29292D":"#F0F4F9"),28));
+        LinearLayout to=horizontal();to.addView(text("إلى:",16,ink,false));recipientField=new EditText(this);recipientField.setSingleLine(true);recipientField.setTextColor(ink);recipientField.setHintTextColor(muted);recipientField.setTextSize(15);recipientField.setBackgroundColor(Color.TRANSPARENT);recipientField.setHint("يمكنك البحث بالاسم أو رقم الهاتف");recipientField.setText(initial);recipientField.setPadding(dp(10),dp(12),dp(10),dp(12));to.addView(recipientField,new LinearLayout.LayoutParams(0,-2,1));form.addView(to);
+        LinearLayout via=horizontal();via.addView(text("عبر:",14,muted,false));TextView sim=button(selectedSimLabel(),()->Extras.simPicker(this),false);GradientDrawable outline=shape(Color.TRANSPARENT,8);outline.setStroke(dp(1),color(darkMode?"#47474D":"#C4C7C5"));sim.setBackground(outline);sim.setTextColor(ink);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-2,-2);sp.setMarginStart(dp(10));via.addView(sim,sp);form.addView(via);add(root,form,16);
         if(checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED)add(root,button("عرض جهات الاتصال — السماح اختياري",()->requestPermissions(new String[]{Manifest.permission.READ_CONTACTS},17),false),12);
         ScrollView scroll=new ScrollView(this);recipientRows=vertical();scroll.addView(recipientRows);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         recipientField.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){renderRecipients();}public void afterTextChanged(Editable e){}});
@@ -229,9 +265,9 @@ public class MainActivity extends Activity {
         if(shown==0&&recipientRows.getChildCount()==0){TextView hint=text("اكتب رقم الهاتف أو اختر جهة اتصال",15,muted,false);hint.setGravity(Gravity.CENTER);hint.setPadding(0,dp(24),0,dp(24));add(recipientRows,hint,0);}
     }
     private void addRecipientRow(String name,String number,Runnable choose){
-        LinearLayout row=horizontal();row.setPadding(dp(16),dp(14),dp(16),dp(14));row.setBackground(shape(panel,14));row.setMinimumHeight(dp(76));
-        int[] palette={0xFF4772A8,0xFFB86472,0xFF7667AB,0xFF39867A};
-        TextView avatar=text(name.isEmpty()?"#":name.substring(0,1),22,Color.WHITE,false);avatar.setGravity(Gravity.CENTER);avatar.setBackground(shape(palette[Math.floorMod(name.hashCode(),palette.length)],50));row.addView(avatar,new LinearLayout.LayoutParams(dp(46),dp(46)));
+        LinearLayout row=horizontal();row.setPadding(dp(16),dp(14),dp(16),dp(14));row.setBackground(shape(color(darkMode?"#29292D":"#F0F4F9"),14));row.setMinimumHeight(dp(76));
+        int[] palette={0xFFFBC934,0xFFED675C,0xFF5BB974,0xFFAF5CF7};
+        TextView avatar=text(name.isEmpty()?"#":name.substring(0,1),24,color("#29292D"),false);avatar.setGravity(Gravity.CENTER);avatar.setBackground(shape(palette[Math.floorMod(name.hashCode(),palette.length)],50));row.addView(avatar,new LinearLayout.LayoutParams(dp(46),dp(46)));
         LinearLayout info=vertical();info.setPadding(dp(12),0,0,0);TextView label=text(name,17,ink,false);label.setMaxLines(1);label.setEllipsize(TextUtils.TruncateAt.END);info.addView(label);TextView phone=text(number,14,muted,false);phone.setTextDirection(View.TEXT_DIRECTION_LTR);phone.setGravity(Gravity.RIGHT);info.addView(phone);row.addView(info,new LinearLayout.LayoutParams(0,-2,1));
         row.setClickable(true);row.setFocusable(true);row.setOnClickListener(v->choose.run());add(recipientRows,row,3);
     }
@@ -262,19 +298,13 @@ public class MainActivity extends Activity {
         // Full-width list with a restrained top bar and a floating compose action.
         root.setPadding(0,0,0,0);
         if(Build.VERSION.SDK_INT>=30){root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets a=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(a.left,a.top,a.right,a.bottom);return WindowInsets.CONSUMED;});root.requestApplyInsets();}
-        LinearLayout header=horizontal();header.setPadding(dp(4),0,dp(8),0);header.setBackground(shape(color(darkMode?"#282A2C":"#E9EEF6"),28));
-        View search=iconButton(searchOpen?"back":"search",searchOpen?"إغلاق البحث":"البحث",()->{searchOpen=!searchOpen;if(!searchOpen)query="";home();});
-        header.addView(search,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        TextView heading=text(filter==4?"المميزة بنجمة":filter==3?"المحظورة":filter==2?"المؤرشفة":filter==1?"غير المقروءة":"البحث في الرسائل",16,muted,false);heading.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);heading.setOnClickListener(v->{searchOpen=true;home();});
-        header.addView(heading,new LinearLayout.LayoutParams(0,dp(56),1));
-        Glyph menu=new Glyph("person",onAccent);menu.setBackground(shape(accent,50));menu.setContentDescription("المزيد من الخيارات");menu.setClickable(true);menu.setFocusable(true);menu.setOnClickListener(v->homeMenu(v));header.addView(menu,new LinearLayout.LayoutParams(dp(36),dp(36)));
-        LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(-1,-2);hp.setMargins(dp(16),dp(8),dp(16),dp(10));root.addView(header,hp);
-        if(!searchOpen&&(filter==0||filter==1||filter==4)){
-            LinearLayout chips=horizontal();chips.setPadding(dp(12),0,dp(12),dp(8));
-            String[] labels={"الكل","غير مقروءة","المميزة بنجمة"};int[] values={0,1,4};
-            for(int j=0;j<labels.length;j++){final int chosen=values[j];TextView chip=button(labels[j],()->{filter=chosen;home();},false);GradientDrawable chipShape=shape(chosen==filter?soft:bg,8);chipShape.setStroke(dp(1),chosen==filter?soft:(darkMode?color("#41434B"):color("#DADBE2")));chip.setBackground(chipShape);chip.setTextColor(chosen==filter?(darkMode?color("#C2E7FF"):color("#041E49")):muted);chip.setTextSize(13);chip.setMinHeight(dp(36));LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,dp(38),1);cp.setMargins(dp(3),0,dp(3),0);chips.addView(chip,cp);}
-            root.addView(chips);
-        }
+        chrome(color(darkMode?"#29292D":"#E9EEF6"));
+        LinearLayout header=horizontal();header.setPadding(dp(20),dp(6),dp(16),dp(10));
+        TextView heading=text(filter==4?"المميزة بنجمة":filter==3?"المحظورة":filter==2?"المؤرشفة":filter==1?"غير المقروءة":"الرسائل",24,ink,false);heading.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+        header.addView(heading,new LinearLayout.LayoutParams(0,dp(52),1));
+        header.addView(iconButton(searchOpen?"back":"search",searchOpen?"إغلاق البحث":"البحث",()->{searchOpen=!searchOpen;if(!searchOpen)query="";home();}),new LinearLayout.LayoutParams(dp(48),dp(48)));
+        Glyph menu=new Glyph("person",onAccent);menu.setBackground(shape(accent,50));menu.setContentDescription("المزيد من الخيارات");menu.setClickable(true);menu.setFocusable(true);menu.setOnClickListener(v->homeMenu(v));LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(dp(34),dp(34));mp.setMarginStart(dp(12));header.addView(menu,mp);
+        add(root,header,0);
         if(searchOpen){
             EditText field=new EditText(this);field.setSingleLine(true);field.setTextColor(ink);field.setHintTextColor(muted);field.setTextSize(16);field.setHint("البحث في الرسائل والأرقام");field.setBackground(shape(panel,24));field.setPadding(dp(18),dp(12),dp(18),dp(12));field.setText(query);
             LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(-1,-2);fp.setMargins(dp(12),0,dp(12),dp(8));root.addView(field,fp);
@@ -282,9 +312,9 @@ public class MainActivity extends Activity {
             field.requestFocus();field.setSelection(field.length());field.post(()->((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(field,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT));
         }
         if(!Store.isDefault(this)||!smsReady()){TextView setup=button(Store.isDefault(this)?"السماح بصلاحيات الرسائل":"تفعيل استقبال SMS",this::requestRole,false);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);sp.setMargins(dp(14),0,dp(14),dp(8));root.addView(setup,sp);}
-        FrameLayout content=new FrameLayout(this);content.setBackgroundColor(bg);
+        FrameLayout content=new FrameLayout(this);content.setBackground(topCard(color(darkMode?"#1F1F23":"#FFFFFF")));content.setClipToOutline(true);
         scroller=new ScrollView(this);scroller.setFillViewport(true);scroller.setVerticalScrollBarEnabled(false);rows=vertical();rows.setPadding(0,dp(8),0,dp(96));scroller.addView(rows,new ScrollView.LayoutParams(-1,-2));content.addView(scroller,new FrameLayout.LayoutParams(-1,-1));
-        LinearLayout fab=horizontal();fab.setPadding(dp(16),0,dp(20),0);fab.addView(new Glyph("message",darkMode?color("#C2E7FF"):color("#041E49")),new LinearLayout.LayoutParams(dp(24),dp(24)));TextView fabLabel=text("بدء محادثة",15,darkMode?color("#C2E7FF"):color("#041E49"),true);fabLabel.setPadding(dp(12),0,0,0);fab.addView(fabLabel);fab.setContentDescription("إنشاء رسالة جديدة");fab.setBackground(shape(color(darkMode?"#004A77":"#C2E7FF"),16));fab.setElevation(dp(6));fab.setClickable(true);fab.setFocusable(true);fab.setOnClickListener(v->newMessage());FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(-2,dp(56),Gravity.BOTTOM|Gravity.LEFT);p.setMargins(dp(18),0,0,dp(22));content.addView(fab,p);
+        Glyph fab=new Glyph("message",color(darkMode?"#D9E2FF":"#041E49"));fab.setContentDescription("إنشاء رسالة جديدة");fab.setBackground(shape(color(darkMode?"#254CA0":"#C2E7FF"),50));fab.setElevation(dp(6));fab.setClickable(true);fab.setFocusable(true);fab.setOnClickListener(v->newMessage());FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(dp(58),dp(58),Gravity.BOTTOM|Gravity.LEFT);p.setMargins(dp(18),0,0,dp(22));content.addView(fab,p);
         root.addView(content,new LinearLayout.LayoutParams(-1,0,1));
         renderHomeRows();if(!searchOpen){root.setFocusableInTouchMode(true);root.requestFocus();}
     }
@@ -304,15 +334,15 @@ public class MainActivity extends Activity {
                 person.setBackground(shape(darkMode?color("#32353B"):color("#EDEEF1"),50));
                 person.setContentDescription("إشعار محلي وليس SMS");avatar=person;
             }
-            else if(m.address!=null&&!display.equals(m.address)&&!display.isEmpty()){int[] palette={0xFF1A73E8,0xFFD93025,0xFF9334E6,0xFF188038,0xFFE8710A,0xFF007B83};TextView initial=text(display.substring(0,1),23,Color.WHITE,false);initial.setGravity(Gravity.CENTER);initial.setBackground(shape(palette[Math.floorMod(display.hashCode(),palette.length)],50));avatar=initial;}
+            else if(m.address!=null&&!display.equals(m.address)&&!display.isEmpty()){int[] palette={0xFFF69DA0,0xFFFFBB4F,0xFFACB4FF,0xFF6FCF97,0xFF78C5E8};TextView initial=text(display.substring(0,1),28,Color.WHITE,false);initial.setGravity(Gravity.CENTER);initial.setBackground(shape(palette[Math.floorMod(display.hashCode(),palette.length)],50));avatar=initial;}
             else {Glyph person=new Glyph("person",darkMode?color("#AAB0BA"):color("#AEB3B8"));person.setBackground(shape(darkMode?color("#32353B"):color("#EDEEF1"),50));avatar=person;}
-            row.addView(avatar,new LinearLayout.LayoutParams(dp(48),dp(48)));
+            row.addView(avatar,new LinearLayout.LayoutParams(dp(54),dp(54)));
             LinearLayout body=vertical();body.setGravity(Gravity.CENTER_VERTICAL);body.setPadding(dp(14),0,dp(8),0);
             TextView sender=text((flag("pin",k)?"★ ":"")+display,17,ink,unread>0);sender.setMaxLines(1);sender.setEllipsize(TextUtils.TruncateAt.END);sender.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);body.addView(sender);
             TextView preview=text(bodyWithoutRepeatedHeading(m,display),15,unread>0?ink:muted,unread>0);preview.setMaxLines(1);preview.setEllipsize(TextUtils.TruncateAt.END);preview.setPadding(0,dp(5),0,0);body.addView(preview);
             row.addView(body,new LinearLayout.LayoutParams(0,-2,1));
             LinearLayout meta=vertical();meta.setGravity(Gravity.END);TextView date=text(shortTime(m.date),11,muted,false);date.setGravity(Gravity.END);date.setMaxWidth(dp(72));meta.addView(date);
-            if(unread>0){View dot=new View(this);dot.setBackground(shape(accent,12));dot.setContentDescription(unread+" رسائل غير مقروءة");LinearLayout.LayoutParams dotP=new LinearLayout.LayoutParams(dp(8),dp(8));dotP.topMargin=dp(7);meta.addView(dot,dotP);}row.addView(meta);
+            if(unread>0){View dot=new View(this);dot.setBackground(shape(accent,12));dot.setContentDescription(unread+" رسائل غير مقروءة");LinearLayout.LayoutParams dotP=new LinearLayout.LayoutParams(dp(8),dp(8));dotP.topMargin=dp(7);meta.addView(dot,dotP);}LinearLayout.LayoutParams mt=new LinearLayout.LayoutParams(-2,-2);mt.gravity=Gravity.TOP;mt.topMargin=dp(4);row.addView(meta,mt);
             add(rows,row,0);row.setOnClickListener(v->{active=k;markThread(k);renderThread();});row.setOnLongClickListener(v->{threadMenu(k);return true;});
         }
         if(rows.getChildCount()==0){TextView empty=text("لا توجد محادثات هنا",17,muted,false);empty.setGravity(Gravity.CENTER);empty.setPadding(0,dp(48),0,dp(48));add(rows,empty,0);}
@@ -427,14 +457,14 @@ public class MainActivity extends Activity {
     }
     private LinearLayout makeComposer(String key,String recipient,Runnable afterSend){
         LinearLayout bar=horizontal();bar.setBackgroundColor(bg);bar.setPadding(dp(8),dp(7),dp(8),dp(8));bar.setGravity(Gravity.BOTTOM);
-        LinearLayout pill=horizontal();pill.setPadding(dp(3),dp(2),dp(3),dp(2));pill.setMinimumHeight(dp(58));pill.setBackground(shape(color(darkMode?"#282A2C":"#E9EEF6"),28));
+        LinearLayout pill=horizontal();pill.setPadding(dp(3),dp(2),dp(3),dp(2));pill.setMinimumHeight(dp(58));pill.setBackground(shape(panel,36));
         View plus=iconButton("plus","المرفقات وخيارات الإرسال",()->new AlertDialog.Builder(this).setItems(new String[]{"إرفاق صورة MMS","إرفاق تسجيل صوتي","اختيار شريحة الإرسال"},(d,n)->{if(n==0)openMediaComposer(recipient,"image");else if(n==1)openMediaComposer(recipient,"audio");else Extras.simPicker(this);}).setNegativeButton("إلغاء",null).show());
         pill.addView(plus,new LinearLayout.LayoutParams(dp(40),dp(50)));
         EditText input=new EditText(this);replyField=input;input.setTextColor(ink);input.setHintTextColor(muted);input.setTextSize(15);input.setHint(carrierLabel()+" • رسالة نصية");input.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);input.setBackgroundColor(Color.TRANSPARENT);input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);input.setMaxLines(5);input.setPadding(dp(4),dp(8),dp(4),dp(8));input.setText(prefs.getString("draft:"+key,""));pill.addView(input,new LinearLayout.LayoutParams(0,-2,1));
         pill.addView(iconButton("emoji","إضافة رمز تعبيري",()->pickEmoji(input)),new LinearLayout.LayoutParams(dp(38),dp(50)));
         View image=iconButton("image","اختيار صورة MMS",()->openMediaComposer(recipient,"image"));pill.addView(image,new LinearLayout.LayoutParams(dp(38),dp(50)));bar.addView(pill,new LinearLayout.LayoutParams(0,-2,1));
         Glyph send=new Glyph("voice",ink);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(dp(58),dp(58));sp.setMarginStart(dp(8));bar.addView(send,sp);send.setClickable(true);send.setFocusable(true);
-        Runnable update=()->{boolean ready=!input.getText().toString().trim().isEmpty();send.setGlyph(ready?"smsSend":"voice",ready?onAccent:(darkMode?color("#C2E7FF"):color("#041E49")));send.setBackground(shape(ready?accent:color(darkMode?"#004A77":"#C2E7FF"),50));send.setContentDescription(ready?"إرسال SMS":"تسجيل رسالة صوتية عبر MMS");image.setVisibility(ready?View.GONE:View.VISIBLE);};
+        Runnable update=()->{boolean ready=!input.getText().toString().trim().isEmpty();send.setGlyph(ready?"smsSend":"voice",color(ready?(darkMode?"#1B2A4E":"#FFFFFF"):(darkMode?"#F0D5FF":"#392344")));send.setBackground(shape(color(ready?(darkMode?"#B8C7EE":"#0B57D0"):(darkMode?"#514064":"#EED8FA")),50));send.setContentDescription(ready?"إرسال SMS":"تسجيل رسالة صوتية عبر MMS");image.setVisibility(ready?View.GONE:View.VISIBLE);};
         input.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){prefs.edit().putString("draft:"+key,s.toString()).apply();update.run();}public void afterTextChanged(Editable e){}});
         send.setOnLongClickListener(v->{if(input.getText().toString().trim().isEmpty())return false;Extras.schedule(this,recipient,input.getText().toString());return true;});
         send.setOnClickListener(v->{String value=input.getText().toString();if(value.trim().isEmpty()){openMediaComposer(recipient,"record");return;}try{SendSms.send(this,recipient,value);input.setText("");prefs.edit().remove("draft:"+key).apply();afterSend.run();toast("تم طلب الإرسال");}catch(RuntimeException e){toast(e.getMessage()==null?"تعذر إرسال الرسالة":e.getMessage());}});
@@ -445,14 +475,15 @@ public class MainActivity extends Activity {
         renderedThread=k;replyField=null;base();root.setPadding(0,0,0,0);
         if(Build.VERSION.SDK_INT>=30){root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets a=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());android.graphics.Insets ime=insets.getInsets(WindowInsets.Type.ime());v.setPadding(a.left,a.top,a.right,Math.max(a.bottom,ime.bottom));return WindowInsets.CONSUMED;});root.requestApplyInsets();}
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        chrome(panel);
         LinearLayout header=horizontal();header.setPadding(dp(10),dp(8),dp(10),dp(8));
         header.addView(iconButton("back","رجوع",this::home),new LinearLayout.LayoutParams(dp(46),dp(48)));
         Glyph avatar=new Glyph("person",darkMode?color("#AAB0BA"):color("#AEB3B8"));avatar.setBackground(shape(darkMode?color("#32353B"):color("#EDEEF1"),50));header.addView(avatar,new LinearLayout.LayoutParams(dp(44),dp(44)));
         TextView name=text(title(latest),20,ink,false);localThreadTitle=latest.local?name:null;name.setMaxLines(1);name.setEllipsize(TextUtils.TruncateAt.END);name.setPadding(dp(10),0,dp(8),0);header.addView(name,new LinearLayout.LayoutParams(0,-2,1));
         if(canReply(latest))header.addView(iconButton("phone","فتح الاتصال",()->dial(latest.address)),new LinearLayout.LayoutParams(dp(46),dp(48)));
-        header.addView(iconButton("menu","خيارات المحادثة",()->new AlertDialog.Builder(this).setItems(new String[]{"إدارة المحادثة","البحث داخل المحادثة","الرسائل المميزة بنجمة","حجم خط المحادثة"},(d,n)->{if(n==0)threadMenu(k);else if(n==1)searchThread(k);else if(n==2)showStarred();else chooseTextSize();}).show()),new LinearLayout.LayoutParams(dp(44),dp(48)));add(root,header,4);
+        header.addView(iconButton("menu","خيارات المحادثة",()->new AlertDialog.Builder(this).setItems(new String[]{"إدارة المحادثة","البحث داخل المحادثة","الرسائل المميزة بنجمة","حجم خط المحادثة"},(d,n)->{if(n==0)threadMenu(k);else if(n==1)searchThread(k);else if(n==2)showStarred();else chooseTextSize();}).show()),new LinearLayout.LayoutParams(dp(44),dp(48)));add(root,header,0);
         if(latest.local){TextView provenance=text("رسائل محلية · ليست SMS"+(notificationSource(latest).isEmpty()?"":" · المصدر: "+notificationSource(latest)),12,accent,true);provenance.setGravity(Gravity.CENTER);provenance.setPadding(dp(12),dp(5),dp(12),dp(8));add(root,provenance,0);}
-        scroller=new ScrollView(this);scroller.setFillViewport(true);scroller.setVerticalScrollBarEnabled(false);scroller.setBackgroundColor(bg);rows=vertical();rows.setPadding(dp(8),dp(12),dp(8),dp(12));scroller.addView(rows,new ScrollView.LayoutParams(-1,-2));root.addView(scroller,new LinearLayout.LayoutParams(-1,0,1));
+        scroller=new ScrollView(this);scroller.setFillViewport(true);scroller.setVerticalScrollBarEnabled(false);scroller.setBackground(topCard(bg));scroller.setClipToOutline(true);rows=vertical();rows.setPadding(dp(8),dp(12),dp(8),dp(12));scroller.addView(rows,new ScrollView.LayoutParams(-1,-2));root.addView(scroller,new LinearLayout.LayoutParams(-1,0,1));
         if(canReply(latest)&&Store.isDefault(this)&&smsReady()){
             add(root,makeComposer(k,cleanRecipient(latest.address),this::refreshLater),0);
         }else {TextView info=text(latest.local?"هذه المحادثة مخصصة لاستقبال الرسائل المحلية":"لا يمكن الرد على هذا المرسل",13,muted,false);info.setGravity(Gravity.CENTER);info.setPadding(dp(12),dp(14),dp(12),dp(14));add(root,info,0);}
@@ -472,8 +503,8 @@ public class MainActivity extends Activity {
             if(!day.equals(previousDay)){TextView date=text(day,12,muted,false);date.setGravity(Gravity.CENTER);date.setPadding(dp(12),dp(6),dp(12),dp(6));LinearLayout.LayoutParams dayP=new LinearLayout.LayoutParams(-2,-2);dayP.gravity=Gravity.CENTER_HORIZONTAL;dayP.topMargin=dp(8);dayP.bottomMargin=dp(16);rows.addView(date,dayP);previousDay=day;}
             boolean sent=!m.local&&m.type!=Telephony.Sms.MESSAGE_TYPE_INBOX;
             LinearLayout wrap=vertical();wrap.setGravity(sent?Gravity.END:Gravity.START);
-            LinearLayout bubble=vertical();bubble.setPadding(dp(16),dp(13),dp(16),dp(13));GradientDrawable bs=shape(sent?accent:color(darkMode?"#282A2C":"#E9EEF6"),20);float big=dp(20),small=dp(4);boolean leftTail=sent;bs.setCornerRadii(new float[]{big,big,big,big,leftTail?big:small,leftTail?big:small,leftTail?small:big,leftTail?small:big});bubble.setBackground(bs);
-            TextView body=text(bodyWithoutRepeatedHeading(m,visibleHeading),prefs.getInt("message_text_size",16),sent?onAccent:ink,false);body.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);body.setLineSpacing(dp(3),1f);body.setMaxWidth(Math.max(dp(110),(int)(getResources().getDisplayMetrics().widthPixels*0.78)-dp(32)));body.setGravity(Gravity.START);bubble.addView(body,new LinearLayout.LayoutParams(-2,-2));
+            LinearLayout bubble=vertical();bubble.setPadding(dp(16),dp(13),dp(16),dp(13));bubble.setBackground(shape(color(sent?(darkMode?"#A8BDFF":"#0B57D0"):(darkMode?"#1F1F23":"#F0F4F9")),22));
+            TextView body=text(bodyWithoutRepeatedHeading(m,visibleHeading),prefs.getInt("message_text_size",16),sent?color(darkMode?"#10245C":"#FFFFFF"):ink,false);body.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);body.setLineSpacing(dp(3),1f);body.setMaxWidth(Math.max(dp(110),(int)(getResources().getDisplayMetrics().widthPixels*0.78)-dp(32)));body.setGravity(Gravity.START);bubble.addView(body,new LinearLayout.LayoutParams(-2,-2));
             wrap.addView(bubble,new LinearLayout.LayoutParams(-2,-2));bubble.setOnLongClickListener(v->{messageMenu(m);return true;});
             String stamp=DateFormat.getTimeInstance(DateFormat.SHORT,new Locale("ar")).format(new Date(m.date));
             TextView meta=text((isStarred(m)?"★ · ":"")+stamp+" · "+(m.local?localCaption(m):sent?status(m):"SMS"),11,muted,false);meta.setPadding(dp(7),dp(4),dp(7),0);wrap.addView(meta,new LinearLayout.LayoutParams(-2,-2));add(rows,wrap,12);
