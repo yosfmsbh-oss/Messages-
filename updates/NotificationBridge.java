@@ -129,7 +129,7 @@ public class NotificationBridge extends NotificationListenerService {
             if(seen.size()>256)seen.remove(seen.keySet().iterator().next());
             prefs(this).edit().putLong("last_saved",System.currentTimeMillis()).putString("last_status","تم حفظ إشعار المصدر كرسالة محلية").apply();
             sendBroadcast(new Intent("com.local.messages.REFRESH").setPackage(getPackageName()));
-            try{Notices.showForwarded(this,app,t,b,id);}catch(RuntimeException ex){outcome("تم الحفظ لكن تعذر عرض التنبيه");}
+            try{Notices.show(this,true,app,content,id);}catch(RuntimeException ex){outcome("تم الحفظ لكن تعذر عرض التنبيه");}
         }catch(RuntimeException ex){outcome("تعذر حفظ الرسالة في قاعدة البيانات");}
     }
 }
