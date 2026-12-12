@@ -78,6 +78,22 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("جهات الاتصال").setMessage("السماح اختياري، ويستخدم لعرض الأسماء المحفوظة على جهازك فقط.").setNegativeButton("إلغاء",null).setPositiveButton("متابعة",(d,w)->requestPermissions(new String[]{Manifest.permission.READ_CONTACTS},15)).show();
     }
     private String time(long t){return DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(new Date(t));}
+    private String notificationSource(Store.Item m){
+        if(!m.local||m.body==null||!m.body.startsWith("إشعار محلي من "))return "";
+        int end=m.body.indexOf((char)10);if(end<0)return "";
+        String line=m.body.substring(0,end);int pkg=line.lastIndexOf(" (");
+        if(pkg<"إشعار محلي من ".length()||!line.endsWith(")"))return "";
+        String name=line.substring("إشعار محلي من ".length(),pkg).trim();
+        String id=line.substring(pkg+2,line.length()-1);
+        return !name.isEmpty()&&id.matches("[A-Za-z0-9_]+([.][A-Za-z0-9_]+)+")?name:"";
+    }
+    private String displayBody(Store.Item m){
+        String value=m.body==null?"":m.body;
+        return notificationSource(m).isEmpty()?value:value.substring(value.indexOf((char)10)+1);
+    }
+    private String localCaption(Store.Item m){
+        String source=notificationSource(m);return source.isEmpty()?"محلية":"محلية · "+source;
+    }
     private String status(Store.Item m){if(m.local)return "رسالة محلية • ليست SMS";switch(m.type){case Telephony.Sms.MESSAGE_TYPE_SENT:return "SMS • "+SendSms.deliveryLabel(this,m.id);case Telephony.Sms.MESSAGE_TYPE_FAILED:return "SMS • تعذر الإرسال";case Telephony.Sms.MESSAGE_TYPE_OUTBOX:return "SMS • قيد الإرسال";case Telephony.Sms.MESSAGE_TYPE_DRAFT:return "SMS • مسودة";default:return "SMS • واردة";}}
     private List<Store.Item> all(){try(Store db=new Store(this)){return db.list(this,0);}}
     private List<Store.Item> thread(String k){try(Store db=new Store(this)){return db.thread(this,k);}}
@@ -255,7 +271,7 @@ public class MainActivity extends Activity {
             row.addView(avatar,new LinearLayout.LayoutParams(dp(54),dp(54)));
             LinearLayout body=vertical();body.setGravity(Gravity.CENTER_VERTICAL);body.setPadding(dp(14),0,dp(8),0);
             TextView sender=text((flag("pin",k)?"★ ":"")+display,17,ink,unread>0);sender.setMaxLines(1);sender.setEllipsize(TextUtils.TruncateAt.END);sender.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);body.addView(sender);
-            TextView preview=text((m.local?"رسالة محلية · ":"")+(m.body==null?"":m.body),15,unread>0?ink:muted,unread>0);preview.setMaxLines(1);preview.setEllipsize(TextUtils.TruncateAt.END);preview.setPadding(0,dp(5),0,0);body.addView(preview);
+            TextView preview=text((m.local?"رسالة محلية · ":"")+displayBody(m),15,unread>0?ink:muted,unread>0);preview.setMaxLines(1);preview.setEllipsize(TextUtils.TruncateAt.END);preview.setPadding(0,dp(5),0,0);body.addView(preview);
             row.addView(body,new LinearLayout.LayoutParams(0,-2,1));
             LinearLayout meta=vertical();meta.setGravity(Gravity.END);TextView date=text(shortTime(m.date),11,muted,false);date.setGravity(Gravity.END);date.setMaxWidth(dp(72));meta.addView(date);
             if(unread>0){View dot=new View(this);dot.setBackground(shape(accent,12));dot.setContentDescription(unread+" رسائل غير مقروءة");LinearLayout.LayoutParams dotP=new LinearLayout.LayoutParams(dp(8),dp(8));dotP.topMargin=dp(7);meta.addView(dot,dotP);}row.addView(meta);
@@ -417,10 +433,10 @@ public class MainActivity extends Activity {
             boolean sent=!m.local&&m.type!=Telephony.Sms.MESSAGE_TYPE_INBOX;
             LinearLayout wrap=vertical();wrap.setGravity(sent?Gravity.END:Gravity.START);
             LinearLayout bubble=vertical();bubble.setPadding(dp(16),dp(13),dp(16),dp(13));bubble.setBackground(shape(sent?soft:(darkMode?color("#303238"):color("#ECECF1")),24));
-            TextView body=text(m.body==null?"":m.body,prefs.getInt("message_text_size",16),ink,false);body.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);body.setLineSpacing(dp(3),1f);body.setMaxWidth(Math.max(dp(110),(int)(getResources().getDisplayMetrics().widthPixels*0.78)-dp(32)));body.setGravity(Gravity.START);bubble.addView(body,new LinearLayout.LayoutParams(-2,-2));
+            TextView body=text(displayBody(m),prefs.getInt("message_text_size",16),ink,false);body.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);body.setLineSpacing(dp(3),1f);body.setMaxWidth(Math.max(dp(110),(int)(getResources().getDisplayMetrics().widthPixels*0.78)-dp(32)));body.setGravity(Gravity.START);bubble.addView(body,new LinearLayout.LayoutParams(-2,-2));
             wrap.addView(bubble,new LinearLayout.LayoutParams(-2,-2));bubble.setOnLongClickListener(v->{messageMenu(m);return true;});
             String stamp=DateFormat.getTimeInstance(DateFormat.SHORT,new Locale("ar")).format(new Date(m.date));
-            TextView meta=text((isStarred(m)?"★ · ":"")+stamp+" · "+(m.local?"محلية":sent?status(m):"SMS"),11,muted,false);meta.setPadding(dp(7),dp(4),dp(7),0);wrap.addView(meta,new LinearLayout.LayoutParams(-2,-2));add(rows,wrap,12);
+            TextView meta=text((isStarred(m)?"★ · ":"")+stamp+" · "+(m.local?localCaption(m):sent?status(m):"SMS"),11,muted,false);meta.setPadding(dp(7),dp(4),dp(7),0);wrap.addView(meta,new LinearLayout.LayoutParams(-2,-2));add(rows,wrap,12);
         }
         view.post(()->{if(view==scroller){if(follow)view.fullScroll(View.FOCUS_DOWN);else view.scrollTo(0,previous);}});
     }
