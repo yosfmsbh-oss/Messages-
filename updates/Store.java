@@ -17,4 +17,14 @@ final class Store extends SQLiteOpenHelper {
     List<Item> list(Context c,int filter){List<Item> rows=new ArrayList<>();if(filter!=1){try(Cursor q=getReadableDatabase().query("local_messages",null,null,null,null,null,"date DESC")){while(q.moveToNext())rows.add(new Item(q.getLong(0),q.getLong(2),"التطبيق الأساسي",q.getString(1),true,q.getInt(3)!=0,0));}}
         if(filter!=2 && isDefault(c)){try(Cursor q=c.getContentResolver().query(Telephony.Sms.CONTENT_URI,new String[]{"_id","date","address","body","read","type"},null,null,"date DESC")){if(q!=null)while(q.moveToNext())rows.add(new Item(q.getLong(0),q.getLong(1),q.getString(2),q.getString(3),false,q.getInt(4)!=0,q.getInt(5)));}catch(SecurityException ignored){}}
         rows.sort((a,b)->Long.compare(b.date,a.date));return rows;}
+    List<Item> thread(Context c,String key){
+        List<Item> rows=new ArrayList<>();
+        if("local".equals(key))return list(c,2);
+        if(!key.startsWith("sms:")||!isDefault(c))return rows;
+        String address=key.substring(4);
+        try(Cursor q=c.getContentResolver().query(Telephony.Sms.CONTENT_URI,new String[]{"_id","date","address","body","read","type"},address.isEmpty()?"(address IS NULL OR address=?)":"address=?",new String[]{address},"date DESC")){
+            if(q!=null)while(q.moveToNext())rows.add(new Item(q.getLong(0),q.getLong(1),q.getString(2),q.getString(3),false,q.getInt(4)!=0,q.getInt(5)));
+        }catch(SecurityException ignored){}
+        return rows;
+    }
 }
