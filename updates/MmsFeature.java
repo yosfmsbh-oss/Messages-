@@ -93,7 +93,7 @@ public class MmsFeature extends Activity {
     int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
     TextView label(String t){TextView v=new TextView(this);v.setText(t);v.setTextSize(16);v.setPadding(dp(8),dp(8),dp(8),dp(8));return v;}
     Button button(String t,Runnable r){Button b=new Button(this);b.setText(t);b.setOnClickListener(v->r.run());return b;}
-    @Override public void onCreate(Bundle state){super.onCreate(state);if(!Store.isDefault(this)){finish();return;}home();String id=getIntent().getStringExtra("open_mms_id");if(id!=null&&id.matches("[a-f0-9-]{36}"))details(id);else if(getIntent().hasExtra("recipient"))compose();}
+    @Override public void onCreate(Bundle state){super.onCreate(state);if(!Store.isDefault(this)){finish();return;}home();String id=getIntent().getStringExtra("open_mms_id");if(id!=null&&id.matches("[a-f0-9-]{36}"))details(id);else if(getIntent().hasExtra("recipient")){compose();String mode=getIntent().getStringExtra("attachment_mode");if("record".equals(mode)||"audio".equals(mode)||"image".equals(mode))getWindow().getDecorView().post(()->openAttachment(mode));}}
     @Override public void onResume(){super.onResume();if(list!=null&&number==null)refresh();}
     void home(){number=null;attachment=null;LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(16),dp(28),dp(16),dp(16));root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         TextView title=label("رسائل الوسائط MMS");title.setTextSize(26);root.addView(title);
@@ -128,6 +128,13 @@ public class MmsFeature extends Activity {
     private void playAudio(byte[] data){stopAudio();try{playbackFile=File.createTempFile("voice",".audio",getCacheDir());try(FileOutputStream out=new FileOutputStream(playbackFile)){out.write(data);}player=new android.media.MediaPlayer();player.setDataSource(playbackFile.getAbsolutePath());player.setOnCompletionListener(p->stopAudio());player.setOnErrorListener((p,w,e)->{stopAudio();return true;});player.prepare();player.start();}catch(Exception e){stopAudio();Toast.makeText(this,"تعذر تشغيل التسجيل",Toast.LENGTH_SHORT).show();}}
     @Override protected void onPause(){stopAudio();super.onPause();}
     void download(String id){try{if(!Store.isDefault(this))return;JSONObject j=load(this,id);status(this,id,"جارٍ التنزيل");manager(j.optInt("sub",-1)).downloadMultimediaMessage(this,j.getString("url"),uri(this,id),null,result(this,id,"download"));refresh();}catch(Exception e){status(this,id,"تعذر التنزيل");refresh();}}
+    private void openAttachment(String mode){
+        try{
+            if("record".equals(mode))startActivityForResult(new Intent(android.provider.MediaStore.Audio.Media.RECORD_SOUND_ACTION),23);
+            else if("audio".equals(mode))startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*").addCategory(Intent.CATEGORY_OPENABLE),22);
+            else startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE),21);
+        }catch(ActivityNotFoundException e){Toast.makeText(this,"لا يوجد تطبيق مناسب؛ اختر مرفقًا محفوظًا",Toast.LENGTH_LONG).show();}
+    }
     void compose(){LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(16),dp(28),dp(16),dp(16));root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         root.addView(label("رسالة MMS جديدة"));number=new EditText(this);number.setHint("رقم المستلم");number.setInputType(android.text.InputType.TYPE_CLASS_PHONE);number.setText(getIntent().getStringExtra("recipient"));root.addView(number);message=new EditText(this);message.setHint("نص الرسالة");message.setMinLines(3);root.addView(message);selection=label("لا توجد صورة");root.addView(selection);root.addView(button("اختيار صورة JPEG أو PNG",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE),21)));
         root.addView(button("اختيار تسجيل صوتي",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*").addCategory(Intent.CATEGORY_OPENABLE),22)));root.addView(button("تسجيل صوت",()->{try{startActivityForResult(new Intent(android.provider.MediaStore.Audio.Media.RECORD_SOUND_ACTION),23);}catch(ActivityNotFoundException e){Toast.makeText(this,"لا يوجد مسجل صوت؛ اختر تسجيلًا محفوظًا",Toast.LENGTH_LONG).show();}}));
