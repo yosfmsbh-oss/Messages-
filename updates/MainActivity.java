@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
         field.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){query=s.toString();renderHomeRows();}public void afterTextChanged(Editable e){}});
         filters=horizontal();add(root,filters,10);
         if(!Store.isDefault(this))add(root,button("تفعيل استقبال SMS — اختيار التطبيق الافتراضي",this::requestRole,false),10);
-        scrollArea();add(root,button("+ رسالة SMS جديدة",()->compose("",""),true),0);renderHomeRows();root.setFocusableInTouchMode(true);root.requestFocus();
+        scrollArea();add(root,button("عرض رسائل MMS المحفوظة",this::openSavedMms,false),8);add(root,button("+ رسالة SMS جديدة",()->compose("",""),true),0);renderHomeRows();root.setFocusableInTouchMode(true);root.requestFocus();
     }
     private void renderHomeRows(){
         if(rows==null||active!=null)return;
@@ -87,6 +87,61 @@ public class MainActivity extends Activity {
         }
         if(rows.getChildCount()==0){TextView empty=text("لا توجد محادثات هنا",17,muted,false);empty.setGravity(Gravity.CENTER);empty.setPadding(0,dp(48),0,dp(48));add(rows,empty,0);}
     }
+
+    private void openSavedMms(){
+        if(!Store.isDefault(this)){requestRole();return;}
+        ArrayList<String> labels=new ArrayList<>();
+        ArrayList<Long> ids=new ArrayList<>();
+        try(android.database.Cursor cur=getContentResolver().query(android.net.Uri.parse("content://mms"),new String[]{"_id","date","sub","msg_box","m_type"},null,null,"date DESC")){
+            if(cur!=null)while(cur.moveToNext()){
+                long id=cur.getLong(0);int box=cur.getInt(3);int type=cur.getInt(4);
+                String subject=cur.getString(2);String address=mmsAddress(id,box);
+                String description=(box==1?"واردة":box==2?"مرسلة":box==3?"مسودة":"أخرى")+" • "+time(cur.getLong(1)*1000L);
+                if(type==130)description+=" • لم تُنزّل الوسائط";
+                labels.add(address+"\n"+(subject==null||subject.isEmpty()?"رسالة وسائط":subject)+"\n"+description);
+                ids.add(id);
+            }
+        }catch(RuntimeException e){toast("تعذر قراءة رسائل MMS المحفوظة");return;}
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("رسائل MMS المحفوظة").setNegativeButton("إغلاق",null);
+        if(ids.isEmpty())dialog.setMessage("لا توجد رسائل وسائط محفوظة. هذا العرض لا يدعم تنزيل أو إرسال MMS الجديدة بعد.");
+        else dialog.setItems(labels.toArray(new String[0]),(d,n)->showSavedMms(ids.get(n)));
+        dialog.show();
+    }
+    private String mmsAddress(long id,int box){
+        try(android.database.Cursor q=getContentResolver().query(android.net.Uri.parse("content://mms/"+id+"/addr"),new String[]{"address","type"},null,null,null)){
+            if(q!=null)while(q.moveToNext()){
+                String a=q.getString(0);int t=q.getInt(1);
+                if(t==(box==1?137:151)&&a!=null&&!a.equals("insert-address-token"))return a;
+            }
+        }catch(RuntimeException ignored){}
+        return "مرسل / مستلم غير محدد";
+    }
+    private void showSavedMms(long id){
+        LinearLayout parts=vertical();parts.setPadding(dp(16),dp(12),dp(16),dp(12));ScrollView scroll=new ScrollView(this);scroll.addView(parts);
+        try(android.database.Cursor q=getContentResolver().query(android.net.Uri.parse("content://mms/part"),new String[]{"_id","ct","text"},"mid=?",new String[]{Long.toString(id)},null)){
+            if(q!=null)while(q.moveToNext()){
+                long pid=q.getLong(0);String mime=q.getString(1);String value=q.getString(2);
+                if(mime==null)continue;
+                android.net.Uri uri=android.net.Uri.parse("content://mms/part/"+pid);
+                if("text/plain".equals(mime)){
+                    if(value==null){try(java.io.InputStream in=getContentResolver().openInputStream(uri)){if(in!=null){byte[] b=new byte[65536];int n=in.read(b);if(n>0)value=new String(b,0,n,java.nio.charset.StandardCharsets.UTF_8);}}catch(java.io.IOException ignored){}}
+                    if(value!=null)add(parts,text(value,16,ink,false),10);
+                }else if(mime.startsWith("image/")){
+                    android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();opts.inJustDecodeBounds=true;
+                    try(java.io.InputStream in=getContentResolver().openInputStream(uri)){if(in!=null)android.graphics.BitmapFactory.decodeStream(in,null,opts);}catch(java.io.IOException ignored){}
+                    opts.inSampleSize=1;while(Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize>1200&&opts.inSampleSize<1024)opts.inSampleSize*=2;
+                    opts.inJustDecodeBounds=false;
+                    try(java.io.InputStream in=getContentResolver().openInputStream(uri)){
+                        android.graphics.Bitmap bmp=in==null?null:android.graphics.BitmapFactory.decodeStream(in,null,opts);
+                        if(bmp!=null){ImageView image=new ImageView(this);image.setImageBitmap(bmp);image.setAdjustViewBounds(true);image.setContentDescription("صورة مرفقة في MMS");add(parts,image,12);}
+                        else add(parts,text("تعذر عرض الصورة",14,muted,false),8);
+                    }catch(java.io.IOException|RuntimeException ignored){add(parts,text("تعذر عرض الصورة",14,muted,false),8);}
+                }else if(!"application/smil".equals(mime)){add(parts,text("مرفق محفوظ: "+mime+" — المعاينة غير مدعومة",14,muted,false),8);}
+            }
+        }catch(RuntimeException e){add(parts,text("تعذر قراءة مرفقات الرسالة",14,muted,false),8);}
+        if(parts.getChildCount()==0)add(parts,text("لا توجد وسائط قابلة للعرض أو لم تُنزّل بعد.",15,muted,false),8);
+        new AlertDialog.Builder(this).setTitle("رسالة MMS محفوظة").setView(scroll).setNegativeButton("رجوع",(d,w)->openSavedMms()).setPositiveButton("إغلاق",null).show();
+    }
     private void threadMenu(String k){String[] opts={flag("pin",k)?"إلغاء التثبيت":"تثبيت المحادثة",flag("archive",k)?"إلغاء الأرشفة":"أرشفة المحادثة","تحديد كمقروءة"};new AlertDialog.Builder(this).setItems(opts,(d,n)->{if(n==0)toggle("pin",k);if(n==1)toggle("archive",k);if(n==2)markThread(k);if(active==null)renderHomeRows();else renderThread();}).show();}
     private void markThread(String k){for(Store.Item m:thread(k)){if(!m.read){if(m.local){try(Store db=new Store(this)){db.mark(m.id);}}else if(Store.isDefault(this)){ContentValues v=new ContentValues();v.put("read",1);v.put("seen",1);try{getContentResolver().update(ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI,m.id),v,null,null);}catch(SecurityException ignored){}}}getSystemService(NotificationManager.class).cancel(m.local?"local":"sms",(int)(m.id&0x7fffffff));}}
     private void renderThread(){
@@ -97,8 +152,8 @@ public class MainActivity extends Activity {
         scroller.post(()->scroller.fullScroll(View.FOCUS_DOWN));
     }
     private void messageMenu(Store.Item m){new AlertDialog.Builder(this).setItems(new String[]{"نسخ النص"},(d,n)->{android.content.ClipboardManager cm=getSystemService(android.content.ClipboardManager.class);cm.setPrimaryClip(ClipData.newPlainText("رسالة",m.body==null?"":m.body));toast("تم النسخ");}).show();}
-    private void settings(){new AlertDialog.Builder(this).setTitle("الإعدادات").setItems(new String[]{"تطبيق الرسائل الافتراضي","السماح بالإشعارات","صوت وخصوصية الإشعارات","تجربة رسالة محلية","حول التطبيق"},(d,n)->{switch(n){case 0:requestRole();break;case 1:requestNotifications();break;case 2:startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));break;case 3:testLocal();break;default:new AlertDialog.Builder(this).setTitle("الرسائل — نسخة مطوّرة تجريبية").setMessage("رسائل SMS تحفظ في مخزن أندرويد. الرسائل المحلية تحفظ منفصلة وتتميز بوضوح. لا يوجد رفع للبيانات. لا يدعم MMS أو RCS أو SMS متعددة الأجزاء عند الإرسال. اختبر التطبيق قبل اعتماده.").setPositiveButton("إغلاق",null).show();}}).show();}
-    private void requestRole(){RoleManager rm=getSystemService(RoleManager.class);if(rm==null||!rm.isRoleAvailable(RoleManager.ROLE_SMS)){toast("الجهاز لا يدعم الدور");return;}if(rm.isRoleHeld(RoleManager.ROLE_SMS)){toast("التطبيق افتراضي بالفعل");return;}new AlertDialog.Builder(this).setTitle("تفعيل SMS").setMessage("نسخة تجريبية؛ لا تدعم MMS أو RCS. تستطيع العودة لتطبيق الرسائل السابق من إعدادات أندرويد.").setNegativeButton("إلغاء",null).setPositiveButton("متابعة",(d,w)->startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_SMS),10)).show();}
+    private void settings(){new AlertDialog.Builder(this).setTitle("الإعدادات").setItems(new String[]{"تطبيق الرسائل الافتراضي","السماح بالإشعارات","صوت وخصوصية الإشعارات","تجربة رسالة محلية","حول التطبيق"},(d,n)->{switch(n){case 0:requestRole();break;case 1:requestNotifications();break;case 2:startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));break;case 3:testLocal();break;default:new AlertDialog.Builder(this).setTitle("الرسائل — نسخة مطوّرة تجريبية").setMessage("رسائل SMS تحفظ في مخزن أندرويد. الرسائل المحلية تحفظ منفصلة وتتميز بوضوح. لا يوجد رفع للبيانات. يدعم معاينة صور ونصوص MMS المحفوظة فقط. لا يدعم إرسال أو تنزيل MMS الجديدة أو RCS أو SMS متعددة الأجزاء عند الإرسال. اختبر التطبيق قبل اعتماده.").setPositiveButton("إغلاق",null).show();}}).show();}
+    private void requestRole(){RoleManager rm=getSystemService(RoleManager.class);if(rm==null||!rm.isRoleAvailable(RoleManager.ROLE_SMS)){toast("الجهاز لا يدعم الدور");return;}if(rm.isRoleHeld(RoleManager.ROLE_SMS)){toast("التطبيق افتراضي بالفعل");return;}new AlertDialog.Builder(this).setTitle("تفعيل SMS").setMessage("نسخة تجريبية؛ تعرض MMS المحفوظة فقط ولا تستقبل أو ترسل MMS الجديدة أو RCS. تستطيع العودة لتطبيق الرسائل السابق من إعدادات أندرويد.").setNegativeButton("إلغاء",null).setPositiveButton("متابعة",(d,w)->startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_SMS),10)).show();}
     private void requestNotifications(){if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},12);else startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));}
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(req==10&&Store.isDefault(this)){ArrayList<String> missing=new ArrayList<>();for(String p:new String[]{Manifest.permission.READ_SMS,Manifest.permission.RECEIVE_SMS,Manifest.permission.SEND_SMS})if(checkSelfPermission(p)!=PackageManager.PERMISSION_GRANTED)missing.add(p);if(!missing.isEmpty())requestPermissions(missing.toArray(new String[0]),11);observe();}home();}
     @Override public void onRequestPermissionsResult(int req,String[] p,int[] grants){super.onRequestPermissionsResult(req,p,grants);observe();refreshLater();}
