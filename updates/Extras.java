@@ -64,7 +64,7 @@ final class Extras {
     static void transfer(Activity a,int request,Uri uri,Runnable refresh){
         EditText password=new EditText(a);password.setHint("كلمة مرور النسخة الاحتياطية");password.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         AlertDialog dialog=new AlertDialog.Builder(a).setTitle(request==31?"تشفير النسخة":"فك تشفير النسخة").setMessage(request==31?"اختر كلمة مرور لا تقل عن 8 أحرف. لا يمكن استعادة النسخة دونها.":"أدخل كلمة المرور الأصلية. للنسخة القديمة غير المشفرة، اترك الحقل فارغًا.").setView(password).setNegativeButton("إلغاء",null).setPositiveButton("متابعة",null).create();
-        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{char[] pass=password.getText().toString().toCharArray();if(request==31&&pass.length<8){password.setError("8 أحرف على الأقل");java.util.Arrays.fill(pass,'\\0');return;}password.setText("");dialog.dismiss();transferWithPassword(a,request,uri,refresh,pass);}));
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{char[] pass=password.getText().toString().toCharArray();if(request==31&&pass.length<8){password.setError("8 أحرف على الأقل");java.util.Arrays.fill(pass,(char)0);return;}password.setText("");dialog.dismiss();transferWithPassword(a,request,uri,refresh,pass);}));
         dialog.show();
     }
     static byte[] crypt(int mode,byte[] input,char[] password,byte[] salt,byte[] iv)throws Exception{
@@ -88,7 +88,7 @@ final class Extras {
         return new JSONObject(new String(crypt(javax.crypto.Cipher.DECRYPT_MODE,data,pass,salt,iv),java.nio.charset.StandardCharsets.UTF_8));
     }
     static void transferWithPassword(Activity a,int request,Uri uri,Runnable refresh,char[] pass){
-        if(!Store.isDefault(a)){Arrays.fill(pass,\'\\0\');Toast.makeText(a,"عيّن التطبيق كافتراضي أولًا",Toast.LENGTH_SHORT).show();return;}
+        if(!Store.isDefault(a)){Arrays.fill(pass,(char)0);Toast.makeText(a,"عيّن التطبيق كافتراضي أولًا",Toast.LENGTH_SHORT).show();return;}
         new Thread(()->{try{
             if(request==31){
                 JSONArray records=new JSONArray();try(Store db=new Store(a)){for(Store.Item m:db.list(a,0)){if(!m.local&&m.type!=1&&m.type!=2)continue;records.put(new JSONObject().put("local",m.local).put("address",m.address==null?"":m.address).put("body",m.body==null?"":m.body).put("date",m.date).put("read",m.read).put("type",m.type));}}
@@ -106,6 +106,6 @@ final class Extras {
                     }}
                 final int added=count;a.runOnUiThread(()->{Toast.makeText(a,"تم استيراد "+added+" رسالة دون إرسال",Toast.LENGTH_LONG).show();refresh.run();});
             }
-        }catch(Exception e){a.runOnUiThread(()->{Toast.makeText(a,"تعذرت العملية. تحقق من كلمة المرور والملف",Toast.LENGTH_LONG).show();refresh.run();});}finally{Arrays.fill(pass,\'\\0\');}}).start();
+        }catch(Exception e){a.runOnUiThread(()->{Toast.makeText(a,"تعذرت العملية. تحقق من كلمة المرور والملف",Toast.LENGTH_LONG).show();refresh.run();});}finally{Arrays.fill(pass,(char)0);}}).start();
     }
 }
