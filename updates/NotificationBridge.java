@@ -105,7 +105,7 @@ public class NotificationBridge extends NotificationListenerService {
         if(source.isEmpty()||!source.equals(sbn.getPackageName())||source.equals(getPackageName())||!allowed(this))return;
         if(sbn.getPostTime()<prefs(this).getLong("start",Long.MAX_VALUE)){outcome("إشعار قديم؛ أرسل إشعارًا جديدًا للاختبار");return;}
         Notification n=sbn.getNotification();
-        if(n==null||(n.flags&Notification.FLAG_GROUP_SUMMARY)!=0||n.visibility==Notification.VISIBILITY_SECRET){outcome("تم تجاهل إشعار تجميعي أو سري");return;}
+        if(n==null||sbn.isOngoing()||(n.flags&Notification.FLAG_GROUP_SUMMARY)!=0||n.visibility==Notification.VISIBILITY_SECRET){outcome("تم تجاهل إشعار مستمر أو تجميعي أو سري");return;}
         Bundle e=n.extras;if(e==null){outcome("لا يوجد نص متاح في الإشعار");return;}
         CharSequence title=e.getCharSequence(Notification.EXTRA_TITLE);
         CharSequence body=e.getCharSequence(Notification.EXTRA_BIG_TEXT);
@@ -118,7 +118,7 @@ public class NotificationBridge extends NotificationListenerService {
         if(t.trim().isEmpty()&&b.trim().isEmpty()){outcome("الإشعار لا يحتوي على نص متاح");return;}
         String content=t.isEmpty()?b:b.isEmpty()||t.equals(b)?t:t+"\n"+b;
         String lower=content.toLowerCase(Locale.ROOT);
-        if(lower.contains("otp")||lower.contains("verification code")||lower.contains("one-time")||lower.contains("رمز التحقق")||lower.contains("رمز الدخول")||lower.contains("رمز التأكيد")||lower.contains("كلمة المرور")){outcome("تم تجاهل محتوى قد يكون حساسًا");return;}
+        if(lower.contains("otp")||lower.contains("verification code")||lower.contains("one-time")||lower.contains("نبننبنبق")||lower.contains("رمنبز الدخننمول")||lower.contains("ههب مهبههب")||lower.contains("كلننبهقنور")){outcome("تم تجاهل محتوى قد يكون حساسًا");return;}
         if(content.length()>32000)content=content.substring(0,32000);
         if(content.equals(seen.get(sbn.getKey()))){outcome("تم تجاهل إشعار متكرر");return;}
         String app=label(this,source);
