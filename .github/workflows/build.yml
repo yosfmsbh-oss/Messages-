@@ -31,20 +31,28 @@ jobs:
           for permission in ('READ_PHONE_STATE', 'RECEIVE_BOOT_COMPLETED'):
               if 'android.permission.' + permission not in s:
                   s = s.replace('<application', '<uses-permission android:name="android.permission.' + permission + '"/>\n    <application', 1)
-          notices = Path('android-project/app/src/main/java/com/local/messages/Notices.java')
-          ns = notices.read_text()
-          ns = ns.replace('long id){String channel', 'long id){if(!local && Extras.blocked(c,title))return;String channel')
-          notices.write_text(ns)
           assert 'android:name=".MmsReceiver"' in s
           s = s.replace('android:name=".MmsReceiver"', 'android:name=".MmsFeature$Push"')
           s = s.replace('</application>', '''
               <activity android:name=".MmsFeature" android:exported="false"/>
+              <receiver android:name=".DeliveryReceiver" android:exported="false"/>
               <receiver android:name=".Extras$Scheduled" android:exported="false"/>
               <receiver android:name=".Extras$Boot" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter></receiver>
               <receiver android:name=".MmsFeature$Result" android:exported="false"/>
               <provider android:name=".MmsFeature$Files" android:authorities="com.local.messages.mmsfiles" android:exported="false" android:grantUriPermissions="true"/>
           </application>''')
           p.write_text(s)
+          import xml.etree.ElementTree as ET
+          tree = ET.fromstring(s)
+          ns = '{http://schemas.android.com/apk/res/android}'
+          app = tree.find('application')
+          receivers = {e.get(ns+'name'): e for e in app.findall('receiver')}
+          assert receivers['.LocalReceiver'].get(ns+'permission') == 'com.local.messages.permission.DELIVER_LOCAL'
+          for name in ('.SentReceiver', '.DeliveryReceiver', '.Extras$Scheduled', '.MmsFeature$Result'):
+              assert receivers[name].get(ns+'exported') == 'false'
+          assert receivers['.SmsReceiver'].get(ns+'permission') == 'android.permission.BROADCAST_SMS'
+          assert receivers['.MmsFeature$Push'].get(ns+'permission') == 'android.permission.BROADCAST_WAP_PUSH'
+          assert app.get(ns+'allowBackup') == 'false'
           PY
 
       - name: Fetch pinned AOSP MMS PDU library
@@ -77,6 +85,32 @@ jobs:
       - name: Build APK
         working-directory: android-project
         run: gradle --no-daemon :app:assembleDebug
+
+      - name: Verify APK and optionally use configured stable signing key
+        env:
+          SIGNING_KEY_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          apk=android-project/app/build/outputs/apk/debug/app-debug.apk
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          signer="$sdk/build-tools/35.0.0/apksigner"
+          if [ -n "$SIGNING_KEY_B64" ]; then
+            test -n "$SIGNING_STORE_PASSWORD"
+            test -n "$SIGNING_KEY_ALIAS"
+            test -n "$SIGNING_KEY_PASSWORD"
+            key="$RUNNER_TEMP/messages-signing.jks"
+            trap 'rm -f "$key"' EXIT
+            umask 077
+            printf '%s' "$SIGNING_KEY_B64" | base64 --decode > "$key"
+            "$signer" sign --ks "$key" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_STORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out "$apk.signed" "$apk"
+            mv "$apk.signed" "$apk"
+          else
+            echo "::warning::Using temporary debug signing. Configure signing secrets for installable upgrades."
+          fi
+          "$signer" verify "$apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
