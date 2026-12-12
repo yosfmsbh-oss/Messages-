@@ -35,6 +35,11 @@ public class MainActivity extends Activity {
     private boolean lastReady=false,lastDefault=false;
     private Runnable afterActivation;
     private Runnable voiceHook;
+    private final java.util.concurrent.ExecutorService io=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private int homeGen=0,threadGen=0,homeLimit=40,rippleRes=0;
+    private List<Store.Item> cachedHome;
+    private int homeScroll=0;
+    private long namesCleared=0;
     private final Runnable searchRefresh=()->renderHomeRows();
     private String renderedThread=null;
     private EditText replyField;
@@ -43,7 +48,7 @@ public class MainActivity extends Activity {
     private boolean registered=false, observing=false;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable refreshUi=()->{if(recipientScreen||composingNew)return;if(active==null)renderHomeRows();else if(active.equals(renderedThread))refreshThreadMessages(false);else renderThread();};
-    private void refreshLater(){handler.removeCallbacks(refreshUi);handler.postDelayed(refreshUi,120);}
+    private void refreshLater(){handler.removeCallbacks(refreshUi);handler.postDelayed(refreshUi,250);}
     private final BroadcastReceiver refresh=new BroadcastReceiver(){public void onReceive(Context c,Intent i){refreshLater();}};
     private final ContentObserver observer=new ContentObserver(handler){public void onChange(boolean self){refreshLater();}};
     private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
@@ -83,7 +88,7 @@ public class MainActivity extends Activity {
         if(split>0){String heading=content.substring(0,split).trim();if(!heading.isEmpty()&&heading.length()<=80)return heading;}
         return source;
     }
-    private final Map<String,String> contactNames=new HashMap<>();
+    private final Map<String,String> contactNames=new java.util.concurrent.ConcurrentHashMap<>();
     private String title(Store.Item m){
         if(m.local)return notificationHeading(m);
         String a=m.address;if(a==null||a.isEmpty())return "مرسل غير معروف";
@@ -326,17 +331,28 @@ public class MainActivity extends Activity {
         scroller=new ScrollView(this);scroller.setFillViewport(true);scroller.setVerticalScrollBarEnabled(false);rows=vertical();rows.setPadding(0,dp(8),0,dp(96));scroller.addView(rows,new ScrollView.LayoutParams(-1,-2));content.addView(scroller,new FrameLayout.LayoutParams(-1,-1));
         Glyph fab=new Glyph("bubble",color(darkMode?"#D9E2FF":"#2A56A8"));fab.setContentDescription("إنشاء رسالة جديدة");fab.setBackground(shape(color(darkMode?"#254CA0":"#D6E3FD"),50));fab.setElevation(dp(6));fab.setClickable(true);fab.setFocusable(true);fab.setOnClickListener(v->newMessage());FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(dp(58),dp(58),Gravity.BOTTOM|Gravity.LEFT);p.setMargins(dp(18),0,0,dp(22));content.addView(fab,p);
         root.addView(content,new LinearLayout.LayoutParams(-1,0,1));
-        renderHomeRows();if(!searchOpen){root.setFocusableInTouchMode(true);root.requestFocus();}
+        if(cachedHome!=null){buildHomeRows(cachedHome);final ScrollView homeView=scroller;homeView.post(()->homeView.scrollTo(0,homeScroll));}renderHomeRows();if(!searchOpen){root.setFocusableInTouchMode(true);root.requestFocus();}
     }
     private void renderHomeRows(){
         if(rows==null||active!=null)return;
-        Map<String,List<Store.Item>> groups=new LinkedHashMap<>();for(Store.Item m:all())groups.computeIfAbsent(key(m),k->new ArrayList<>()).add(m);
+        final int gen=++homeGen;
+        io.execute(()->{
+            List<Store.Item> loaded;try{loaded=all();}catch(RuntimeException e){return;}
+            final List<Store.Item> data=loaded;
+            HashSet<String> seenKeys=new HashSet<>();for(Store.Item m:data)if(seenKeys.add(key(m)))title(m);
+            runOnUiThread(()->{if(gen==homeGen&&!isFinishing()&&rows!=null&&active==null&&!recipientScreen&&!composingNew){int position=scroller.getScrollY();cachedHome=data;buildHomeRows(data);final ScrollView homeView=scroller;homeView.post(()->{if(homeView==scroller)homeView.scrollTo(0,position);});}});
+        });
+    }
+    private void buildHomeRows(List<Store.Item> data){
+        Map<String,List<Store.Item>> groups=new LinkedHashMap<>();for(Store.Item m:data)groups.computeIfAbsent(key(m),k->new ArrayList<>()).add(m);
         List<String> keys=new ArrayList<>(groups.keySet());keys.sort((a,b)->{int p=Boolean.compare(flag("pin",b),flag("pin",a));return p!=0?p:Long.compare(groups.get(b).get(0).date,groups.get(a).get(0).date);});
         rows.removeAllViews();String q=query.trim().toLowerCase(Locale.ROOT);
-        for(String k:keys){List<Store.Item> group=groups.get(k);Store.Item m=group.get(0);boolean archived=flag("archive",k);long unread=0;boolean match=q.isEmpty();for(Store.Item x:group){if(!x.read)unread++;if(title(x).toLowerCase(Locale.ROOT).contains(q)||(x.address!=null&&x.address.toLowerCase(Locale.ROOT).contains(q))||(x.body!=null&&x.body.toLowerCase(Locale.ROOT).contains(q)))match=true;}
+        int shownRows=0;boolean hasMore=false;
+        for(String k:keys){List<Store.Item> group=groups.get(k);Store.Item m=group.get(0);boolean archived=flag("archive",k);long unread=0;boolean match=q.isEmpty();for(Store.Item x:group){if(!x.read)unread++;if(!match&&(title(x).toLowerCase(Locale.ROOT).contains(q)||(x.address!=null&&x.address.toLowerCase(Locale.ROOT).contains(q))||(x.body!=null&&x.body.toLowerCase(Locale.ROOT).contains(q))))match=true;}
             boolean blocked=!m.local&&Extras.blocked(this,m.address);if(!match||(filter==3?!blocked:blocked)||(filter!=3&&filter!=4&&(filter==2?!archived:archived))||(filter==1&&unread==0)||(filter==4&&!group.stream().anyMatch(this::isStarred)))continue;
+            if(shownRows>=homeLimit){hasMore=true;break;}shownRows++;
             LinearLayout row=horizontal();row.setPadding(dp(16),dp(11),dp(16),dp(11));row.setMinimumHeight(dp(82));
-            android.util.TypedValue ripple=new android.util.TypedValue();if(getTheme().resolveAttribute(android.R.attr.selectableItemBackground,ripple,true))row.setBackgroundResource(ripple.resourceId);
+            if(rippleRes==0){android.util.TypedValue ripple=new android.util.TypedValue();if(getTheme().resolveAttribute(android.R.attr.selectableItemBackground,ripple,true))rippleRes=ripple.resourceId;}if(rippleRes!=0)row.setBackgroundResource(rippleRes);
             String display=title(m);
             View avatar;
             if(m.local){
@@ -353,8 +369,9 @@ public class MainActivity extends Activity {
             row.addView(body,new LinearLayout.LayoutParams(0,-2,1));
             LinearLayout meta=vertical();meta.setGravity(Gravity.END);TextView date=text(shortTime(m.date),11,muted,false);date.setGravity(Gravity.END);date.setMaxWidth(dp(72));meta.addView(date);
             if(unread>0){View dot=new View(this);dot.setBackground(shape(accent,12));dot.setContentDescription(unread+" رسائل غير مقروءة");LinearLayout.LayoutParams dotP=new LinearLayout.LayoutParams(dp(8),dp(8));dotP.topMargin=dp(7);meta.addView(dot,dotP);}LinearLayout.LayoutParams mt=new LinearLayout.LayoutParams(-2,-2);mt.gravity=Gravity.TOP;mt.topMargin=dp(4);row.addView(meta,mt);
-            add(rows,row,0);row.setOnClickListener(v->{active=k;markThread(k);renderThread();});row.setOnLongClickListener(v->{threadMenu(k);return true;});
+            add(rows,row,0);row.setOnClickListener(v->{homeScroll=scroller.getScrollY();active=k;renderThread();io.execute(()->markThread(k));});row.setOnLongClickListener(v->{threadMenu(k);return true;});
         }
+        if(hasMore){TextView moreBtn=button("عرض المزيد",()->{homeLimit+=40;buildHomeRows(data);},false);LinearLayout.LayoutParams moreLp=new LinearLayout.LayoutParams(-1,-2);moreLp.setMargins(dp(14),dp(8),dp(14),dp(8));rows.addView(moreBtn,moreLp);}
         if(rows.getChildCount()==0){TextView empty=text("لا توجد محادثات هنا",17,muted,false);empty.setGravity(Gravity.CENTER);empty.setPadding(0,dp(48),0,dp(48));add(rows,empty,0);}
     }
 
@@ -437,7 +454,7 @@ public class MainActivity extends Activity {
             toast("تم حذف "+deleted+" رسالة");if(whole)home();else refreshLater();
         }).show();
     }
-    private void markThread(String k){for(Store.Item m:thread(k)){if(!m.read){if(m.local){try(Store db=new Store(this)){db.mark(m.id);}}else if(Store.isDefault(this)){ContentValues v=new ContentValues();v.put("read",1);v.put("seen",1);try{getContentResolver().update(ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI,m.id),v,null,null);}catch(SecurityException ignored){}}}getSystemService(NotificationManager.class).cancel(m.local?"local":"sms",(int)(m.id&0x7fffffff));}}
+    private void markThread(String k){for(Store.Item m:thread(k)){if(!m.read){if(m.local){try(Store db=new Store(this)){db.mark(m.id);}}else if(Store.isDefault(this)){ContentValues v=new ContentValues();v.put("read",1);v.put("seen",1);try{getContentResolver().update(ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI,m.id),v,null,null);}catch(SecurityException ignored){}}getSystemService(NotificationManager.class).cancel(m.local?"local":"sms",(int)(m.id&0x7fffffff));}}}
     private boolean canReply(Store.Item m){
         return !m.local&&m.address!=null&&m.address.replace(" ","").matches("[+]?[0-9]{3,20}");
     }
@@ -555,24 +572,34 @@ public class MainActivity extends Activity {
     }
     private void refreshThreadMessages(boolean initial){
         if(active==null||!active.equals(renderedThread)||rows==null)return;
-        List<Store.Item> items=thread(active);if(items.isEmpty()){home();return;}
+        final String threadKey=active;final int gen=++threadGen;
+        io.execute(()->{
+            List<Store.Item> loaded;try{loaded=thread(threadKey);}catch(RuntimeException e){return;}
+            final List<Store.Item> data=loaded;if(!data.isEmpty())title(data.get(0));
+            runOnUiThread(()->{if(gen==threadGen&&!isFinishing()&&threadKey.equals(active)&&threadKey.equals(renderedThread)&&rows!=null)buildThreadMessages(data,initial);});
+        });
+    }
+    private void buildThreadMessages(List<Store.Item> source,boolean initial){
+        if(source.isEmpty()){home();return;}
+        List<Store.Item> items=new ArrayList<>(source);
         String visibleHeading=title(items.get(0));
         if(localThreadTitle!=null&&items.get(0).local)localThreadTitle.setText(visibleHeading);
         final ScrollView view=scroller;
         int previous=view.getScrollY();
         boolean follow=initial||rows.getHeight()-view.getHeight()-previous<dp(90);
+        final String carrierName=carrierLabel();final java.text.SimpleDateFormat dayFormat=new java.text.SimpleDateFormat("EEEE، d MMMM yyyy",new Locale("ar"));final DateFormat timeFormat=DateFormat.getTimeInstance(DateFormat.SHORT,new Locale("ar"));final int textSize=prefs.getInt("message_text_size",16);
         rows.removeAllViews();Collections.reverse(items);String previousDay="";
         for(Store.Item m:items){
-            String day=new java.text.SimpleDateFormat("EEEE، d MMMM yyyy",new Locale("ar")).format(new Date(m.date));
+            String day=dayFormat.format(new Date(m.date));
             if(!day.equals(previousDay)){TextView date=text(day,12,muted,false);date.setGravity(Gravity.CENTER);date.setPadding(dp(12),dp(6),dp(12),dp(6));LinearLayout.LayoutParams dayP=new LinearLayout.LayoutParams(-2,-2);dayP.gravity=Gravity.CENTER_HORIZONTAL;dayP.topMargin=dp(8);dayP.bottomMargin=dp(16);rows.addView(date,dayP);previousDay=day;}
             boolean sent=!m.local&&m.type!=Telephony.Sms.MESSAGE_TYPE_INBOX;
             LinearLayout wrap=vertical();wrap.setGravity(sent?Gravity.END:Gravity.START);
             LinearLayout bubble=vertical();bubble.setPadding(dp(16),dp(13),dp(16),dp(13));bubble.setBackground(shape(color(sent?(darkMode?"#A8BDFF":"#0B57D0"):(darkMode?"#1F1F23":"#F0F4F9")),22));
-            TextView body=text(bodyWithoutRepeatedHeading(m,visibleHeading),prefs.getInt("message_text_size",16),sent?color(darkMode?"#10245C":"#FFFFFF"):ink,false);body.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);body.setLineSpacing(dp(3),1f);body.setMaxWidth(Math.max(dp(110),(int)(getResources().getDisplayMetrics().widthPixels*0.78)-dp(32)));body.setGravity(Gravity.START);bubble.addView(body,new LinearLayout.LayoutParams(-2,-2));
+            TextView body=text(bodyWithoutRepeatedHeading(m,visibleHeading),textSize,sent?color(darkMode?"#10245C":"#FFFFFF"):ink,false);body.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);body.setLineSpacing(dp(3),1f);body.setMaxWidth(Math.max(dp(110),(int)(getResources().getDisplayMetrics().widthPixels*0.78)-dp(32)));body.setGravity(Gravity.START);bubble.addView(body,new LinearLayout.LayoutParams(-2,-2));
             wrap.addView(bubble,new LinearLayout.LayoutParams(-2,-2));bubble.setOnLongClickListener(v->{messageMenu(m);return true;});
-            String stamp=DateFormat.getTimeInstance(DateFormat.SHORT,new Locale("ar")).format(new Date(m.date));
+            String stamp=timeFormat.format(new Date(m.date));
             android.text.SpannableStringBuilder metaText=new android.text.SpannableStringBuilder();if(isStarred(m))metaText.append("★ · ");
-            if(!m.local&&!sent){int from=metaText.length();metaText.append(carrierLabel());metaText.setSpan(new android.text.style.ForegroundColorSpan(color(darkMode?"#F28B7D":"#C5392B")),from,metaText.length(),0);metaText.append(" • ").append(stamp);}
+            if(!m.local&&!sent){int from=metaText.length();metaText.append(carrierName);metaText.setSpan(new android.text.style.ForegroundColorSpan(color(darkMode?"#F28B7D":"#C5392B")),from,metaText.length(),0);metaText.append(" • ").append(stamp);}
             else metaText.append(stamp).append(" · ").append(m.local?localCaption(m):status(m));
             TextView meta=text("",11,muted,false);meta.setText(metaText);meta.setPadding(dp(7),dp(4),dp(7),0);wrap.addView(meta,new LinearLayout.LayoutParams(-2,-2));add(rows,wrap,12);
         }
@@ -623,8 +650,9 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if((req==31||req==32)&&result==RESULT_OK&&data!=null&&data.getData()!=null){Extras.transfer(this,req,data.getData(),this::home);return;}if(req==10&&Store.isDefault(this)){observe();requestSmsPermissions();return;}if(req==10)afterActivation=null;if(active==null)home();}
     @Override public void onRequestPermissionsResult(int req,String[] p,int[] grants){super.onRequestPermissionsResult(req,p,grants);contactNames.clear();observe();if(req==11){if(!smsReady()){afterActivation=null;toast("اسمح بصلاحيات الرسائل من إعدادات التطبيق");}finishActivation();}else refreshLater();if(req==17&&recipientScreen){openRecipients(recipientField==null?"":recipientField.getText().toString());return;}if(req==16&&grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)Extras.simPicker(this);}
     private void observe(){if(!observing&&Store.isDefault(this)){try{getContentResolver().registerContentObserver(Telephony.Sms.CONTENT_URI,true,observer);observing=true;}catch(SecurityException ignored){}}}
-    @Override protected void onResume(){super.onResume();NotificationBridge.checkConnection(this);contactNames.clear();if(lastDefault!=Store.isDefault(this)||lastReady!=smsReady()){lastDefault=Store.isDefault(this);lastReady=smsReady();if(active==null)home();else renderThread();}if(!registered){IntentFilter f=new IntentFilter("com.local.messages.REFRESH");if(Build.VERSION.SDK_INT>=33)registerReceiver(refresh,f,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(refresh,f,"com.local.messages.permission.DELIVER_LOCAL",null);registered=true;}observe();refreshLater();}
+    @Override protected void onResume(){super.onResume();NotificationBridge.checkConnection(this);if(System.currentTimeMillis()-namesCleared>60000){contactNames.clear();namesCleared=System.currentTimeMillis();}if(lastDefault!=Store.isDefault(this)||lastReady!=smsReady()){lastDefault=Store.isDefault(this);lastReady=smsReady();if(active==null)home();else renderThread();}if(!registered){IntentFilter f=new IntentFilter("com.local.messages.REFRESH");if(Build.VERSION.SDK_INT>=33)registerReceiver(refresh,f,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(refresh,f,"com.local.messages.permission.DELIVER_LOCAL",null);registered=true;}observe();refreshLater();}
     @Override protected void onPause(){handler.removeCallbacks(refreshUi);handler.removeCallbacks(searchRefresh);if(registered){unregisterReceiver(refresh);registered=false;}if(observing){getContentResolver().unregisterContentObserver(observer);observing=false;}super.onPause();}
+    @Override protected void onDestroy(){io.shutdownNow();super.onDestroy();}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handleIntent(i);}
     private void handleIntent(Intent i){if(i==null)return;if(i.hasExtra("open_message_id")){long id=i.getLongExtra("open_message_id",-1);boolean local=i.getBooleanExtra("open_local",false);for(Store.Item m:all())if(m.id==id&&m.local==local){active=key(m);markThread(active);renderThread();return;}}if(Intent.ACTION_SENDTO.equals(i.getAction())&&i.getData()!=null){String scheme=i.getData().getScheme();if("sms".equals(scheme)||"smsto".equals(scheme)){String a=i.getData().getSchemeSpecificPart();if(a!=null&&a.contains("?"))a=a.substring(0,a.indexOf('?'));compose(a,i.getStringExtra("sms_body"));}else if("mms".equals(scheme)||"mmsto".equals(scheme)){if(Store.isDefault(this))startActivity(new Intent(this,MmsFeature.class));else requestRole();}else toast("نوع الرسالة غير مدعوم");}}
     private void compose(String address,String body){if(!Store.isDefault(this)||!smsReady()){afterActivation=()->compose(address,body);requestRole();return;}LinearLayout fields=vertical();fields.setPadding(dp(20),dp(8),dp(20),0);EditText phone=new EditText(this);phone.setHint("رقم المستلم");phone.setInputType(android.text.InputType.TYPE_CLASS_PHONE);phone.setText(address);fields.addView(phone);EditText message=new EditText(this);message.setHint("نص SMS");message.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);message.setMinLines(3);message.setText(body);fields.addView(message);AlertDialog dialog=new Ui.Dlg(this).setTitle("رسالة جديدة").setMessage("الإرسال عبر الشريحة؛ قد تطبق رسوم. قد تنقسم الرسالة الطويلة إلى عدة أجزاء تُحسب كل منها بحسب شركة الاتصالات.").setView(fields).setNegativeButton("إلغاء",null).setNeutralButton("جدولة",(d,w)->Extras.schedule(this,phone.getText().toString().replace(" ",""),message.getText().toString())).setPositiveButton("إرسال",null).create();dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{SendSms.send(this,phone.getText().toString().replace(" ",""),message.getText().toString());dialog.dismiss();refreshLater();toast("تم طلب الإرسال");}catch(RuntimeException e){toast(e.getMessage()==null?"تعذر الإرسال":e.getMessage());}}));dialog.show();}
