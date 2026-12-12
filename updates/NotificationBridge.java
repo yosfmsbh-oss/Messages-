@@ -21,13 +21,35 @@ public class NotificationBridge extends NotificationListenerService {
     static void configure(Activity a){
         String pkg=prefs(a).getString("source","");
         String status=pkg.isEmpty()?"لم يتم اختيار تطبيق مصدر":label(a,pkg)+" ("+pkg+")";
-        new AlertDialog.Builder(a).setTitle("ربط إشعارات تطبيقك")
-            .setMessage("المصدر: "+status+"\nالوصول إلى الإشعارات: "+(allowed(a)?"مسموح":"غير مسموح")+"\nتُحفظ الإشعارات النصية الجديدة من التطبيق المختار فقط على هذا الجهاز، كرسائل محلية وليست SMS. صلاحية أندرويد نفسها واسعة؛ لا نقرأ محتوى إشعارات التطبيقات الأخرى.")
-            .setItems(new String[]{"اختيار التطبيق المصدر","فتح إعدادات الوصول إلى الإشعارات","إيقاف الربط"},(d,n)->{
-                if(n==0)choose(a);
-                else if(n==1)permission(a);
-                else {prefs(a).edit().remove("source").remove("start").apply();Toast.makeText(a,"تم إيقاف الربط. الرسائل المحفوظة تبقى كما هي.",Toast.LENGTH_LONG).show();}
-            }).setNegativeButton("إغلاق",null).show();
+        boolean granted=allowed(a);
+        android.widget.ScrollView scroll=new android.widget.ScrollView(a);
+        android.widget.LinearLayout content=new android.widget.LinearLayout(a);
+        content.setOrientation(android.widget.LinearLayout.VERTICAL);
+        content.setLayoutDirection(android.view.View.LAYOUT_DIRECTION_RTL);
+        int padding=Math.round(20*a.getResources().getDisplayMetrics().density);
+        content.setPadding(padding,padding/2,padding,padding/2);
+        scroll.addView(content);
+        android.widget.TextView description=new android.widget.TextView(a);
+        description.setTextSize(15);
+        description.setText("المصدر: "+status+"\nالوصول إلى الإشعارات: "+(granted?"مسموح":"غير مسموح")+"\n\nتُحفظ الإشعارات النصية الجديدة من التطبيق المختار فقط على هذا الجهاز، كرسائل محلية وليست SMS. صلاحية أندرويد نفسها واسعة؛ لا نقرأ محتوى إشعارات التطبيقات الأخرى.");
+        content.addView(description,new android.widget.LinearLayout.LayoutParams(-1,-2));
+        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("ربط إشعارات تطبيقك").setView(scroll).setNegativeButton("إغلاق",null).create();
+        addOption(a,content,pkg.isEmpty()?"١. اختيار التطبيق المصدر":"تغيير التطبيق المصدر",()->{dialog.dismiss();choose(a);});
+        addOption(a,content,granted?"إدارة صلاحية الوصول إلى الإشعارات":"٢. السماح بالوصول إلى الإشعارات",()->{dialog.dismiss();permission(a);});
+        if(!pkg.isEmpty())addOption(a,content,"إيقاف الربط",()->{
+            dialog.dismiss();
+            prefs(a).edit().remove("source").remove("start").apply();
+            new AlertDialog.Builder(a).setTitle("تم إيقاف الربط").setMessage("الرسائل المحفوظة تبقى كما هي. يمكنك أيضًا سحب صلاحية الوصول إلى الإشعارات من إعدادات أندرويد.").setNegativeButton("إغلاق",null).setPositiveButton("إدارة الصلاحية",(d,w)->permission(a)).show();
+        });
+        dialog.show();
+    }
+    private static void addOption(Activity a,android.widget.LinearLayout content,String title,Runnable action){
+        android.widget.Button button=new android.widget.Button(a);
+        button.setText(title);button.setTextSize(15);button.setAllCaps(false);
+        button.setOnClickListener(v->action.run());
+        android.widget.LinearLayout.LayoutParams lp=new android.widget.LinearLayout.LayoutParams(-1,-2);
+        lp.topMargin=Math.round(8*a.getResources().getDisplayMetrics().density);
+        content.addView(button,lp);
     }
     private static String label(Context c,String pkg){
         try{return c.getPackageManager().getApplicationLabel(c.getPackageManager().getApplicationInfo(pkg,0)).toString();}catch(Exception e){return pkg;}
@@ -48,7 +70,7 @@ public class NotificationBridge extends NotificationListenerService {
             String pkg=choices.get(names[n]);
             new AlertDialog.Builder(a).setTitle("تأكيد المصدر").setMessage("ربط إشعارات "+names[n]+" الجديدة؟ سيتم حفظ النص محليًا مع اسم مصدره الحقيقي. يمكنك إيقاف الربط في أي وقت.").setNegativeButton("إلغاء",null).setPositiveButton("تأكيد",(x,w)->{
                 prefs(a).edit().putString("source",pkg).putLong("start",System.currentTimeMillis()).apply();
-                if(!allowed(a))permission(a);else Toast.makeText(a,"تم اختيار المصدر",Toast.LENGTH_SHORT).show();
+                if(!allowed(a))permission(a);else configure(a);
             }).show();
         }).setNegativeButton("إلغاء",null).show();
     }
