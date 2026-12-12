@@ -26,6 +26,12 @@ public class MainActivity extends Activity {
     private String active=null, query="";
     private int filter=0;
     private boolean searchOpen=false;
+    private boolean recipientScreen=false;
+    private EditText recipientField;
+    private LinearLayout recipientRows;
+    private final ArrayList<String[]> recipientContacts=new ArrayList<>();
+    private int recipientGeneration=0;
+    private boolean composingNew=false;
     private boolean lastReady=false,lastDefault=false;
     private Runnable afterActivation;
     private final Runnable searchRefresh=()->renderHomeRows();
@@ -35,7 +41,7 @@ public class MainActivity extends Activity {
     private boolean darkMode=false;
     private boolean registered=false, observing=false;
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private final Runnable refreshUi=()->{if(active==null)renderHomeRows();else if(active.equals(renderedThread))refreshThreadMessages(false);else renderThread();};
+    private final Runnable refreshUi=()->{if(recipientScreen||composingNew)return;if(active==null)renderHomeRows();else if(active.equals(renderedThread))refreshThreadMessages(false);else renderThread();};
     private void refreshLater(){handler.removeCallbacks(refreshUi);handler.postDelayed(refreshUi,120);}
     private final BroadcastReceiver refresh=new BroadcastReceiver(){public void onReceive(Context c,Intent i){refreshLater();}};
     private final ContentObserver observer=new ContentObserver(handler){public void onChange(boolean self){refreshLater();}};
@@ -121,7 +127,77 @@ public class MainActivity extends Activity {
         menu.setOnMenuItemClickListener(item->{int n=item.getItemId();if(n<=3){filter=n;home();}else if(n==4){if(Store.isDefault(this))startActivity(new Intent(this,MmsFeature.class));else requestRole();}else if(n==5)openSavedMms();else if(n==6)Extras.scheduledList(this);else settings();return true;});menu.show();
     }
     private void newMessage(){
-        new AlertDialog.Builder(this).setTitle("بدء محادثة").setItems(new String[]{"رسالة نصية SMS","رسالة وسائط MMS"},(d,n)->{if(n==0)compose("","");else if(Store.isDefault(this))startActivity(new Intent(this,MmsFeature.class));else requestRole();}).show();
+        if(!Store.isDefault(this)||!smsReady()){afterActivation=this::newMessage;requestRole();return;}
+        openRecipients("");
+    }
+    private String cleanRecipient(String value){
+        if(value==null)return "";
+        StringBuilder out=new StringBuilder();
+        for(int i=0;i<value.length();i++){char ch=value.charAt(i);int n=Character.digit(ch,10);if(n>=0)out.append(n);else if(ch=='+'&&out.length()==0)out.append(ch);else if(!Character.isWhitespace(ch)&&ch!='-'&&ch!='('&&ch!=')')return "";}
+        return out.toString();
+    }
+    private String selectedSimLabel(){
+        int id=prefs.getInt("sms_sim",-1);
+        if(id<0)id=android.telephony.SubscriptionManager.getDefaultSmsSubscriptionId();
+        if(checkSelfPermission(Manifest.permission.READ_PHONE_STATE)==PackageManager.PERMISSION_GRANTED)try{
+            android.telephony.SubscriptionInfo info=getSystemService(android.telephony.SubscriptionManager.class).getActiveSubscriptionInfo(id);
+            if(info!=null)return "SIM "+(info.getSimSlotIndex()+1)+" · "+info.getDisplayName();
+        }catch(RuntimeException ignored){}
+        return "الشريحة الافتراضية";
+    }
+    private void openRecipients(String initial){
+        recipientScreen=true;composingNew=false;active=null;renderedThread=null;base();
+        LinearLayout header=horizontal();header.addView(iconButton("back","رجوع",this::home),new LinearLayout.LayoutParams(dp(48),dp(48)));
+        TextView title=text("محادثة جديدة",23,ink,false);header.addView(title,new LinearLayout.LayoutParams(0,dp(52),1));title.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);add(root,header,14);
+        LinearLayout form=vertical();form.setPadding(dp(16),dp(10),dp(16),dp(12));form.setBackground(shape(panel,28));
+        LinearLayout to=horizontal();to.addView(text("إلى:",16,ink,false));recipientField=new EditText(this);recipientField.setSingleLine(true);recipientField.setTextColor(ink);recipientField.setHintTextColor(muted);recipientField.setTextSize(15);recipientField.setBackgroundColor(Color.TRANSPARENT);recipientField.setHint("البحث بالاسم أو رقم الهاتف");recipientField.setText(initial);recipientField.setPadding(dp(10),dp(12),dp(10),dp(12));to.addView(recipientField,new LinearLayout.LayoutParams(0,-2,1));form.addView(to);
+        LinearLayout via=horizontal();via.addView(text("عبر:",14,muted,false));TextView sim=button(selectedSimLabel(),()->Extras.simPicker(this),false);LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-2,-2);sp.setMarginStart(dp(10));via.addView(sim,sp);form.addView(via);add(root,form,16);
+        if(checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED)add(root,button("عرض جهات الاتصال — السماح اختياري",()->requestPermissions(new String[]{Manifest.permission.READ_CONTACTS},17),false),12);
+        ScrollView scroll=new ScrollView(this);recipientRows=vertical();scroll.addView(recipientRows);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        recipientField.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){renderRecipients();}public void afterTextChanged(Editable e){}});
+        recipientField.setOnEditorActionListener((v,id,event)->{String n=cleanRecipient(recipientField.getText().toString());if(n.matches("[+]?[0-9]{3,20}")){chooseRecipient(n,n);return true;}return false;});
+        recipientContacts.clear();renderRecipients();root.setFocusableInTouchMode(true);root.requestFocus();
+        final int generation=++recipientGeneration;
+        if(checkSelfPermission(Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED)new Thread(()->{
+            ArrayList<String[]> contacts=new ArrayList<>();HashSet<String> seen=new HashSet<>();
+            try(android.database.Cursor q=getContentResolver().query(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,new String[]{"display_name","data1"},null,null,"display_name COLLATE LOCALIZED ASC")){
+                if(q!=null)while(q.moveToNext()){String name=q.getString(0),num=cleanRecipient(q.getString(1));if(!num.matches("[+]?[0-9]{3,20}")||!seen.add(num))continue;contacts.add(new String[]{name==null||name.trim().isEmpty()?num:name,num});}
+            }catch(RuntimeException ignored){}
+            runOnUiThread(()->{if(recipientScreen&&generation==recipientGeneration&&!isFinishing()){recipientContacts.clear();recipientContacts.addAll(contacts);renderRecipients();}});
+        }).start();
+    }
+    private void renderRecipients(){
+        if(!recipientScreen||recipientRows==null||recipientField==null)return;
+        recipientRows.removeAllViews();String q=recipientField.getText().toString().trim().toLowerCase(Locale.ROOT),num=cleanRecipient(q);
+        if(num.matches("[+]?[0-9]{3,20}"))addRecipientRow("إرسال إلى "+num,num,()->chooseRecipient(num,num));
+        int shown=0;for(String[] person:recipientContacts){
+            if(!q.isEmpty()&&!person[0].toLowerCase(Locale.ROOT).contains(q)&&!(num.length()>0&&person[1].contains(num)))continue;
+            addRecipientRow(person[0],person[1],()->chooseRecipient(person[0],person[1]));if(++shown>=120)break;
+        }
+        if(shown==0&&recipientRows.getChildCount()==0){TextView hint=text("اكتب رقم الهاتف أو اختر جهة اتصال",15,muted,false);hint.setGravity(Gravity.CENTER);hint.setPadding(0,dp(24),0,dp(24));add(recipientRows,hint,0);}
+    }
+    private void addRecipientRow(String name,String number,Runnable choose){
+        LinearLayout row=horizontal();row.setPadding(dp(16),dp(14),dp(16),dp(14));row.setBackground(shape(panel,14));row.setMinimumHeight(dp(76));
+        int[] palette={0xFF4772A8,0xFFB86472,0xFF7667AB,0xFF39867A};
+        TextView avatar=text(name.isEmpty()?"#":name.substring(0,1),22,Color.WHITE,false);avatar.setGravity(Gravity.CENTER);avatar.setBackground(shape(palette[Math.floorMod(name.hashCode(),palette.length)],50));row.addView(avatar,new LinearLayout.LayoutParams(dp(46),dp(46)));
+        LinearLayout info=vertical();info.setPadding(dp(12),0,0,0);TextView label=text(name,17,ink,false);label.setMaxLines(1);label.setEllipsize(TextUtils.TruncateAt.END);info.addView(label);TextView phone=text(number,14,muted,false);phone.setTextDirection(View.TEXT_DIRECTION_LTR);phone.setGravity(Gravity.RIGHT);info.addView(phone);row.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+        row.setClickable(true);row.setFocusable(true);row.setOnClickListener(v->choose.run());add(recipientRows,row,3);
+    }
+    private void chooseRecipient(String name,String number){
+        recipientScreen=false;recipientGeneration++;
+        ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(recipientField.getWindowToken(),0);
+        String key="sms:"+number;List<Store.Item> existing=thread(key);
+        if(!existing.isEmpty()){composingNew=false;active=key;markThread(key);renderThread();return;}
+        composingNew=true;active=null;base();
+        LinearLayout header=horizontal();header.addView(iconButton("back","رجوع",()->openRecipients(number)),new LinearLayout.LayoutParams(dp(46),dp(48)));TextView who=text(name,20,ink,false);header.addView(who,new LinearLayout.LayoutParams(0,-2,1));header.addView(iconButton("phone","اتصال",()->dial(number)),new LinearLayout.LayoutParams(dp(46),dp(48)));add(root,header,8);
+        TextView empty=text("بداية محادثة جديدة",14,muted,false);empty.setGravity(Gravity.CENTER);empty.setBackground(shape(panel,26));root.addView(empty,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout bar=horizontal();bar.setBackground(shape(panel,30));bar.addView(iconButton("image","إرفاق وسائط MMS",()->startActivity(new Intent(this,MmsFeature.class).putExtra("recipient",number))),new LinearLayout.LayoutParams(dp(46),dp(48)));
+        EditText input=new EditText(this);input.setHint("رسالة نصية SMS");input.setTextColor(ink);input.setHintTextColor(muted);input.setBackgroundColor(Color.TRANSPARENT);input.setMaxLines(5);input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);input.setText(prefs.getString("draft:"+key,""));bar.addView(input,new LinearLayout.LayoutParams(0,-2,1));
+        Glyph send=new Glyph("send",accent);send.setBackground(shape(soft,32));send.setContentDescription("إرسال رسالة SMS");bar.addView(send,new LinearLayout.LayoutParams(dp(52),dp(52)));add(root,bar,0);
+        input.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){prefs.edit().putString("draft:"+key,s.toString()).apply();}public void afterTextChanged(Editable e){}});
+        send.setOnLongClickListener(v->{Extras.schedule(this,number,input.getText().toString());return true;});
+        send.setOnClickListener(v->{String body=input.getText().toString();if(body.trim().isEmpty())return;try{SendSms.send(this,number,body);prefs.edit().remove("draft:"+key).apply();composingNew=false;active=key;renderThread();toast("تم طلب الإرسال");}catch(RuntimeException e){toast(e.getMessage()==null?"تعذر الإرسال":e.getMessage());}});
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
     private String shortTime(long value){
         long minutes=Math.max(0,(System.currentTimeMillis()-value)/60000);
@@ -135,7 +211,7 @@ public class MainActivity extends Activity {
         return new java.text.SimpleDateFormat("d MMM",new Locale("ar")).format(new Date(value));
     }
     private void home(){
-        active=null;renderedThread=null;replyField=null;lastDefault=Store.isDefault(this);lastReady=smsReady();base();
+        recipientScreen=false;composingNew=false;recipientGeneration++;active=null;renderedThread=null;replyField=null;lastDefault=Store.isDefault(this);lastReady=smsReady();base();
         // Full-width list with a restrained top bar and a floating compose action.
         root.setPadding(0,0,0,0);
         if(Build.VERSION.SDK_INT>=30){root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets a=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(a.left,a.top,a.right,a.bottom);return WindowInsets.CONSUMED;});root.requestApplyInsets();}
@@ -338,7 +414,7 @@ public class MainActivity extends Activity {
     private void requestRole(){RoleManager rm=getSystemService(RoleManager.class);if(rm==null||!rm.isRoleAvailable(RoleManager.ROLE_SMS)){toast("الجهاز لا يدعم الدور");return;}if(rm.isRoleHeld(RoleManager.ROLE_SMS)){requestSmsPermissions();return;}new AlertDialog.Builder(this).setTitle("تفعيل SMS").setMessage("نسخة تجريبية؛ دعم MMS الجديد غير مختبر، ولا يدعم RCS. تستطيع العودة لتطبيق الرسائل السابق من إعدادات أندرويد.").setNegativeButton("إلغاء",null).setPositiveButton("متابعة",(d,w)->startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_SMS),10)).show();}
     private void requestNotifications(){if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},12);else startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));}
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if((req==31||req==32)&&result==RESULT_OK&&data!=null&&data.getData()!=null){Extras.transfer(this,req,data.getData(),this::home);return;}if(req==10&&Store.isDefault(this)){observe();requestSmsPermissions();return;}if(req==10)afterActivation=null;if(active==null)home();}
-    @Override public void onRequestPermissionsResult(int req,String[] p,int[] grants){super.onRequestPermissionsResult(req,p,grants);contactNames.clear();observe();if(req==11){if(!smsReady()){afterActivation=null;toast("اسمح بصلاحيات الرسائل من إعدادات التطبيق");}finishActivation();}else refreshLater();if(req==16&&grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)Extras.simPicker(this);}
+    @Override public void onRequestPermissionsResult(int req,String[] p,int[] grants){super.onRequestPermissionsResult(req,p,grants);contactNames.clear();observe();if(req==11){if(!smsReady()){afterActivation=null;toast("اسمح بصلاحيات الرسائل من إعدادات التطبيق");}finishActivation();}else refreshLater();if(req==17&&recipientScreen){openRecipients(recipientField==null?"":recipientField.getText().toString());return;}if(req==16&&grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)Extras.simPicker(this);}
     private void observe(){if(!observing&&Store.isDefault(this)){try{getContentResolver().registerContentObserver(Telephony.Sms.CONTENT_URI,true,observer);observing=true;}catch(SecurityException ignored){}}}
     @Override protected void onResume(){super.onResume();contactNames.clear();if(lastDefault!=Store.isDefault(this)||lastReady!=smsReady()){lastDefault=Store.isDefault(this);lastReady=smsReady();if(active==null)home();else renderThread();}if(!registered){IntentFilter f=new IntentFilter("com.local.messages.REFRESH");if(Build.VERSION.SDK_INT>=33)registerReceiver(refresh,f,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(refresh,f,"com.local.messages.permission.DELIVER_LOCAL",null);registered=true;}observe();refreshLater();}
     @Override protected void onPause(){handler.removeCallbacks(refreshUi);handler.removeCallbacks(searchRefresh);if(registered){unregisterReceiver(refresh);registered=false;}if(observing){getContentResolver().unregisterContentObserver(observer);observing=false;}super.onPause();}
@@ -346,5 +422,5 @@ public class MainActivity extends Activity {
     private void handleIntent(Intent i){if(i==null)return;if(i.hasExtra("open_message_id")){long id=i.getLongExtra("open_message_id",-1);boolean local=i.getBooleanExtra("open_local",false);for(Store.Item m:all())if(m.id==id&&m.local==local){active=key(m);markThread(active);renderThread();return;}}if(Intent.ACTION_SENDTO.equals(i.getAction())&&i.getData()!=null){String scheme=i.getData().getScheme();if("sms".equals(scheme)||"smsto".equals(scheme)){String a=i.getData().getSchemeSpecificPart();if(a!=null&&a.contains("?"))a=a.substring(0,a.indexOf('?'));compose(a,i.getStringExtra("sms_body"));}else if("mms".equals(scheme)||"mmsto".equals(scheme)){if(Store.isDefault(this))startActivity(new Intent(this,MmsFeature.class));else requestRole();}else toast("نوع الرسالة غير مدعوم");}}
     private void compose(String address,String body){if(!Store.isDefault(this)||!smsReady()){afterActivation=()->compose(address,body);requestRole();return;}LinearLayout fields=vertical();fields.setPadding(dp(20),dp(8),dp(20),0);EditText phone=new EditText(this);phone.setHint("رقم المستلم");phone.setInputType(android.text.InputType.TYPE_CLASS_PHONE);phone.setText(address);fields.addView(phone);EditText message=new EditText(this);message.setHint("نص SMS");message.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);message.setMinLines(3);message.setText(body);fields.addView(message);AlertDialog dialog=new AlertDialog.Builder(this).setTitle("رسالة جديدة").setMessage("الإرسال عبر الشريحة؛ قد تطبق رسوم. قد تنقسم الرسالة الطويلة إلى عدة أجزاء تُحسب كل منها بحسب شركة الاتصالات.").setView(fields).setNegativeButton("إلغاء",null).setNeutralButton("جدولة",(d,w)->Extras.schedule(this,phone.getText().toString().replace(" ",""),message.getText().toString())).setPositiveButton("إرسال",null).create();dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{SendSms.send(this,phone.getText().toString().replace(" ",""),message.getText().toString());dialog.dismiss();refreshLater();toast("تم طلب الإرسال");}catch(RuntimeException e){toast(e.getMessage()==null?"تعذر الإرسال":e.getMessage());}}));dialog.show();}
     private void testLocal(){String body="رسالة اختبار محلية — ليست SMS حقيقية.";try(Store db=new Store(this)){long id=db.add(body);Notices.show(this,true,"التطبيق الأساسي (اختبار)",body,id);}filter=0;query="";home();}
-    @Override public void onBackPressed(){if(active!=null)home();else super.onBackPressed();}
+    @Override public void onBackPressed(){if(recipientScreen||composingNew||active!=null)home();else super.onBackPressed();}
 }
