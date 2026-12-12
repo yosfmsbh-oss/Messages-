@@ -21,7 +21,31 @@ jobs:
           unzip -q LocalMessages-Android.zip -d android-project
           test -f android-project/settings.gradle
           test -f android-project/app/build.gradle
-          cp updates/MainActivity.java android-project/app/src/main/java/com/local/messages/MainActivity.java
+          cp updates/*.java android-project/app/src/main/java/com/local/messages/
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android-project/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          assert 'android:name=".MmsReceiver"' in s
+          s = s.replace('android:name=".MmsReceiver"', 'android:name=".MmsFeature$Push"')
+          s = s.replace('</application>', '''
+              <activity android:name=".MmsFeature" android:exported="false"/>
+              <receiver android:name=".MmsFeature$Result" android:exported="false"/>
+              <provider android:name=".MmsFeature$Files" android:authorities="com.local.messages.mmsfiles" android:exported="false" android:grantUriPermissions="true"/>
+          </application>''')
+          p.write_text(s)
+          PY
+
+      - name: Fetch pinned AOSP MMS PDU library
+        run: |
+          lib=android-project/app/src/main/java/com/example/android/mmslib
+          mkdir -p "$lib"
+          curl --fail --location --retry 3 'https://android.googlesource.com/platform/development/+archive/88f7870b2c652922dc2afb01c076737e8bc50130/samples/ApiDemos/src/com/example/android/mmslib.tar.gz' -o "$RUNNER_TEMP/mmslib.tar.gz"
+          tar -xzf "$RUNNER_TEMP/mmslib.tar.gz" -C "$lib"
+          test -f "$lib/pdu/PduParser.java"
+          mkdir -p android-project/app/src/main/assets/licenses
+          curl --fail --location --retry 3 'https://www.apache.org/licenses/LICENSE-2.0.txt' -o android-project/app/src/main/assets/licenses/AOSP-Apache-2.0.txt
+          printf '%s\n' 'MMS PDU library: Android Open Source Project, Apache-2.0; source commit 88f7870b2c652922dc2afb01c076737e8bc50130' > android-project/app/src/main/assets/licenses/AOSP-MMS-NOTICE.txt
 
       - name: Setup Java
         uses: actions/setup-java@v4
