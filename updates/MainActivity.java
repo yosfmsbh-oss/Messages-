@@ -35,6 +35,8 @@ public class MainActivity extends Activity {
     private boolean lastReady=false,lastDefault=false;
     private Runnable afterActivation;
     private Runnable voiceHook;
+    private String pendingMediaRecipient;
+    private boolean mediaSending;
     private final java.util.concurrent.ExecutorService io=java.util.concurrent.Executors.newSingleThreadExecutor();
     private int homeGen=0,threadGen=0,homeLimit=40,rippleRes=0;
     private List<Store.Item> cachedHome;
@@ -466,7 +468,15 @@ public class MainActivity extends Activity {
     }
     private void openMediaComposer(String recipient,String mode){
         if(!Store.isDefault(this)||!smsReady()){afterActivation=()->openMediaComposer(recipient,mode);requestRole();return;}
-        startActivity(new Intent(this,MmsFeature.class).putExtra("recipient",recipient).putExtra("attachment_mode",mode));
+        pendingMediaRecipient=recipient;
+        Intent picker;
+        if("record".equals(mode))picker=new Intent(android.provider.MediaStore.Audio.Media.RECORD_SOUND_ACTION);
+        else if("audio".equals(mode))picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*").addCategory(Intent.CATEGORY_OPENABLE);
+        else picker=new Intent("android.provider.action.PICK_IMAGES").setType("image/*");
+        try{startActivityForResult(picker,81);}catch(ActivityNotFoundException e){
+            if("image".equals(mode))try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE),81);}catch(ActivityNotFoundException ex){toast("لا يوجد منتقي صور");}
+            else toast("لا يوجد تطبيق مناسب");
+        }
     }
     private String carrierLabel(){
         int id=prefs.getInt("sms_sim",-1);
@@ -647,7 +657,7 @@ public class MainActivity extends Activity {
     private void finishActivation(){if(active==null)home();else renderThread();if(Store.isDefault(this)&&smsReady()&&afterActivation!=null){Runnable action=afterActivation;afterActivation=null;handler.post(action);}}
     private void requestRole(){RoleManager rm=getSystemService(RoleManager.class);if(rm==null||!rm.isRoleAvailable(RoleManager.ROLE_SMS)){toast("الجهاز لا يدعم الدور");return;}if(rm.isRoleHeld(RoleManager.ROLE_SMS)){requestSmsPermissions();return;}new Ui.Dlg(this).setTitle("تفعيل SMS").setMessage("نسخة تجريبية؛ دعم MMS الجديد غير مختبر، ولا يدعم RCS. تستطيع العودة لتطبيق الرسائل السابق من إعدادات أندرويد.").setNegativeButton("إلغاء",null).setPositiveButton("متابعة",(d,w)->startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_SMS),10)).show();}
     private void requestNotifications(){if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},12);else startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));}
-    @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if((req==31||req==32)&&result==RESULT_OK&&data!=null&&data.getData()!=null){Extras.transfer(this,req,data.getData(),this::home);return;}if(req==10&&Store.isDefault(this)){observe();requestSmsPermissions();return;}if(req==10)afterActivation=null;if(active==null)home();}
+    @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(req==81){if(result==RESULT_OK&&data!=null&&data.getData()!=null&&pendingMediaRecipient!=null){final android.net.Uri chosen=data.getData();final String to=pendingMediaRecipient;final EditText input=replyField;final String message=input==null?"":input.getText().toString();LinearLayout preview=vertical();String mime=getContentResolver().getType(chosen);if(mime!=null&&mime.startsWith("image/")){ImageView image=new ImageView(this);image.setAdjustViewBounds(true);image.setMaxHeight(dp(240));image.setImageURI(chosen);preview.addView(image,new LinearLayout.LayoutParams(-1,dp(240)));}preview.addView(text("إرسال المرفق عبر MMS؟ قد تطبق رسوم.",15,ink,false));new Ui.Dlg(this).setTitle("معاينة المرفق").setView(preview).setNegativeButton("إلغاء",null).setPositiveButton("إرسال",(d,w)->{if(mediaSending)return;mediaSending=true;io.execute(()->{try{MmsFeature.sendMedia(this,to,message,chosen);runOnUiThread(()->{mediaSending=false;if(input!=null&&input.getText().toString().equals(message))input.setText("");toast("تم طلب إرسال MMS");refreshLater();});}catch(Exception e){runOnUiThread(()->{mediaSending=false;toast("تعذر إرسال المرفق");});}});}).show();}pendingMediaRecipient=null;return;}if((req==31||req==32)&&result==RESULT_OK&&data!=null&&data.getData()!=null){Extras.transfer(this,req,data.getData(),this::home);return;}if(req==10&&Store.isDefault(this)){observe();requestSmsPermissions();return;}if(req==10)afterActivation=null;if(active==null)home();}
     @Override public void onRequestPermissionsResult(int req,String[] p,int[] grants){super.onRequestPermissionsResult(req,p,grants);contactNames.clear();observe();if(req==11){if(!smsReady()){afterActivation=null;toast("اسمح بصلاحيات الرسائل من إعدادات التطبيق");}finishActivation();}else refreshLater();if(req==17&&recipientScreen){openRecipients(recipientField==null?"":recipientField.getText().toString());return;}if(req==16&&grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)Extras.simPicker(this);}
     private void observe(){if(!observing&&Store.isDefault(this)){try{getContentResolver().registerContentObserver(Telephony.Sms.CONTENT_URI,true,observer);observing=true;}catch(SecurityException ignored){}}}
     @Override protected void onResume(){super.onResume();NotificationBridge.checkConnection(this);if(System.currentTimeMillis()-namesCleared>60000){contactNames.clear();namesCleared=System.currentTimeMillis();}if(lastDefault!=Store.isDefault(this)||lastReady!=smsReady()){lastDefault=Store.isDefault(this);lastReady=smsReady();if(active==null)home();else renderThread();}if(!registered){IntentFilter f=new IntentFilter("com.local.messages.REFRESH");if(Build.VERSION.SDK_INT>=33)registerReceiver(refresh,f,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(refresh,f,"com.local.messages.permission.DELIVER_LOCAL",null);registered=true;}observe();refreshLater();}
