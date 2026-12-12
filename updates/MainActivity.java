@@ -417,10 +417,10 @@ public class MainActivity extends Activity {
             boolean sent=!m.local&&m.type!=Telephony.Sms.MESSAGE_TYPE_INBOX;
             LinearLayout wrap=vertical();wrap.setGravity(sent?Gravity.END:Gravity.START);
             LinearLayout bubble=vertical();bubble.setPadding(dp(15),dp(12),dp(15),dp(12));bubble.setBackground(shape(sent?soft:(darkMode?color("#303238"):color("#EBEDF2")),22));
-            TextView body=text(m.body==null?"":m.body,17,ink,false);body.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);body.setLineSpacing(dp(3),1f);body.setMaxWidth((int)(getResources().getDisplayMetrics().widthPixels*0.74));bubble.addView(body,new LinearLayout.LayoutParams(-2,-2));
+            TextView body=text(m.body==null?"":m.body,prefs.getInt("message_text_size",16),ink,false);body.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);body.setLineSpacing(dp(3),1f);body.setMaxWidth((int)(getResources().getDisplayMetrics().widthPixels*0.74));bubble.addView(body,new LinearLayout.LayoutParams(-2,-2));
             wrap.addView(bubble,new LinearLayout.LayoutParams(-2,-2));bubble.setOnLongClickListener(v->{messageMenu(m);return true;});
             String stamp=DateFormat.getTimeInstance(DateFormat.SHORT,new Locale("ar")).format(new Date(m.date));
-            TextView meta=text(stamp+" · "+(m.local?"محلية":sent?status(m):"SMS"),11,muted,false);meta.setPadding(dp(7),dp(4),dp(7),0);wrap.addView(meta,new LinearLayout.LayoutParams(-2,-2));add(rows,wrap,12);
+            TextView meta=text((isStarred(m)?"★ · ":"")+stamp+" · "+(m.local?"محلية":sent?status(m):"SMS"),11,muted,false);meta.setPadding(dp(7),dp(4),dp(7),0);wrap.addView(meta,new LinearLayout.LayoutParams(-2,-2));add(rows,wrap,12);
         }
         view.post(()->{if(view==scroller){if(follow)view.fullScroll(View.FOCUS_DOWN);else view.scrollTo(0,previous);}});
     }
