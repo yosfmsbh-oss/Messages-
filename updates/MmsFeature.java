@@ -108,7 +108,7 @@ public class MmsFeature extends Activity {
     }
     void details(String id){try{
         JSONObject j=load(this,id);String s=j.optString("status");if(j.optBoolean("incoming")&&(s.startsWith("بانتظار")||s.startsWith("تعذر التنزيل"))){
-            new AlertDialog.Builder(this).setTitle("تنزيل رسالة MMS").setMessage("قد يتطلب التنزيل بيانات الجوال وقد تطبق رسوم.").setNegativeButton("إلغاء",null).setPositiveButton("تنزيل",(d,w)->download(id)).show();return;
+            new Ui.Dlg(this).setTitle("تنزيل رسالة MMS").setMessage("قد يتطلب التنزيل بيانات الجوال وقد تطبق رسوم.").setNegativeButton("إلغاء",null).setPositiveButton("تنزيل",(d,w)->download(id)).show();return;
         }
         LinearLayout body=new LinearLayout(this);body.setOrientation(1);body.addView(label(s));ScrollView sc=new ScrollView(this);sc.addView(body);
         if(file(this,id).exists()){
@@ -120,7 +120,7 @@ public class MmsFeature extends Activity {
                 else if(mime.startsWith("audio/"))body.addView(button("تشغيل التسجيل",()->playAudio(data)));else if(!mime.equals("application/smil"))body.addView(label("مرفق: "+mime+" (لا توجد معاينة)"));
             }
         }
-        new AlertDialog.Builder(this).setTitle(j.optString("address")).setView(sc).setPositiveButton("إغلاق",null).show();
+        new Ui.Dlg(this).setTitle(j.optString("address")).setView(sc).setPositiveButton("إغلاق",null).show();
     }catch(Exception e){Toast.makeText(this,"تعذر عرض الرسالة",Toast.LENGTH_SHORT).show();}}
     private android.media.MediaPlayer player;
     private File playbackFile;
@@ -138,7 +138,7 @@ public class MmsFeature extends Activity {
     void compose(){LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(16),dp(28),dp(16),dp(16));root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         root.addView(label("رسالة MMS جديدة"));number=new EditText(this);number.setHint("رقم المستلم");number.setInputType(android.text.InputType.TYPE_CLASS_PHONE);number.setText(getIntent().getStringExtra("recipient"));root.addView(number);message=new EditText(this);message.setHint("نص الرسالة");message.setMinLines(3);root.addView(message);selection=label("لا توجد صورة");root.addView(selection);root.addView(button("اختيار صورة JPEG أو PNG",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE),21)));
         root.addView(button("اختيار تسجيل صوتي",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*").addCategory(Intent.CATEGORY_OPENABLE),22)));root.addView(button("تسجيل صوت",()->{try{startActivityForResult(new Intent(android.provider.MediaStore.Audio.Media.RECORD_SOUND_ACTION),23);}catch(ActivityNotFoundException e){Toast.makeText(this,"لا يوجد مسجل صوت؛ اختر تسجيلًا محفوظًا",Toast.LENGTH_LONG).show();}}));
-        root.addView(button("إرسال MMS",()->{String n=number.getText().toString().replace(" ",""),m=message.getText().toString();if(!n.matches("[+]?[0-9]{3,20}")||(m.trim().isEmpty()&&attachment==null)){Toast.makeText(this,"أدخل رقمًا ونصًا أو صورة",Toast.LENGTH_SHORT).show();return;}Uri chosen=attachment;new AlertDialog.Builder(this).setTitle("تأكيد الإرسال").setMessage("إرسال رسالة وسائط إلى "+n+"؟ قد تطبق رسوم من شركة الاتصالات.").setNegativeButton("إلغاء",null).setPositiveButton("إرسال",(d,w)->send(n,m,chosen)).show();}));root.addView(button("رجوع",this::home));setContentView(root);
+        root.addView(button("إرسال MMS",()->{String n=number.getText().toString().replace(" ",""),m=message.getText().toString();if(!n.matches("[+]?[0-9]{3,20}")||(m.trim().isEmpty()&&attachment==null)){Toast.makeText(this,"أدخل رقمًا ونصًا أو صورة",Toast.LENGTH_SHORT).show();return;}Uri chosen=attachment;new Ui.Dlg(this).setTitle("تأكيد الإرسال").setMessage("إرسال رسالة وسائط إلى "+n+"؟ قد تطبق رسوم من شركة الاتصالات.").setNegativeButton("إلغاء",null).setPositiveButton("إرسال",(d,w)->send(n,m,chosen)).show();}));root.addView(button("رجوع",this::home));setContentView(root);
     }
     @Override protected void onActivityResult(int req,int res,Intent data){super.onActivityResult(req,res,data);if((req==21||req==22||req==23)&&res==RESULT_OK&&data!=null&&selection!=null){attachment=data.getData();selection.setText(req==21?"تم اختيار صورة • 250 كيلوبايت":"تم اختيار صوت • 250 كيلوبايت");}}
     static PduPart part(String mime,String name,byte[] data){PduPart p=new PduPart();p.setContentType(bytes(mime));p.setContentId(bytes(name));p.setContentLocation(bytes(name));p.setName(bytes(name));p.setData(data);if("text/plain".equals(mime))p.setCharset(CharacterSets.UTF_8);return p;}
@@ -152,7 +152,7 @@ public class MmsFeature extends Activity {
             try(FileOutputStream out=new FileOutputStream(file(this,id))){out.write(raw);}save(this,id,entry(n,"جارٍ الإرسال").put("incoming",false));
             try{manager(Extras.prefs(this).getInt("sms_sim",SubscriptionManager.getDefaultSmsSubscriptionId())).sendMultimediaMessage(this,uri(this,id),null,null,result(this,id,"send"));}catch(RuntimeException e){status(this,id,"تعذر الإرسال");}
             home();
-        }catch(Exception e){new AlertDialog.Builder(this).setMessage("تعذر تجهيز MMS. جرّب صورة أو تسجيلًا صوتيًا بحجم أقل من 250 كيلوبايت.").setPositiveButton("موافق",null).show();}
+        }catch(Exception e){new Ui.Dlg(this).setMessage("تعذر تجهيز MMS. جرّب صورة أو تسجيلًا صوتيًا بحجم أقل من 250 كيلوبايت.").setPositiveButton("موافق",null).show();}
     }
     @Override public void onBackPressed(){if(number!=null)home();else super.onBackPressed();}
 }

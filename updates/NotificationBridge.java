@@ -41,7 +41,7 @@ public class NotificationBridge extends NotificationListenerService {
         boolean canNotify=a.getSystemService(NotificationManager.class).areNotificationsEnabled();
         diagnostics.setText("\nحالة الخدمة: "+state+"\nإشعارات تطبيق الرسائل: "+(canNotify?"مسموحة":"متوقفة")+"\nآخر نتيجة: "+prefs(a).getString("last_status","لم يصل إشعار جديد من المصدر بعد")+"\nآخر رسالة محفوظة: "+(last==0?"لا توجد":java.text.DateFormat.getDateTimeInstance().format(new Date(last))));
         content.addView(diagnostics,new android.widget.LinearLayout.LayoutParams(-1,-2));
-        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("ربط إشعارات تطبيقك").setView(scroll).setNegativeButton("إغلاق",null).create();
+        AlertDialog dialog=new Ui.Dlg(a).setTitle("ربط إشعارات تطبيقك").setView(scroll).setNegativeButton("إغلاق",null).create();
         addOption(a,content,pkg.isEmpty()?"١. اختيار التطبيق المصدر":"تغيير التطبيق المصدر",()->{dialog.dismiss();choose(a);});
         addOption(a,content,granted?"إدارة صلاحية الوصول إلى الإشعارات":"٢. السماح بالوصول إلى الإشعارات",()->{dialog.dismiss();permission(a);});
         addOption(a,content,"تحديث حالة الربط",()->{dialog.dismiss();checkConnection(a);configure(a);});
@@ -49,7 +49,7 @@ public class NotificationBridge extends NotificationListenerService {
         if(!pkg.isEmpty())addOption(a,content,"إيقاف الربط",()->{
             dialog.dismiss();
             prefs(a).edit().remove("source").remove("start").apply();
-            new AlertDialog.Builder(a).setTitle("تم إيقاف الربط").setMessage("الرسائل المحفوظة تبقى كما هي. يمكنك أيضًا سحب صلاحية الوصول إلى الإشعارات من إعدادات أندرويد.").setNegativeButton("إغلاق",null).setPositiveButton("إدارة الصلاحية",(d,w)->permission(a)).show();
+            new Ui.Dlg(a).setTitle("تم إيقاف الربط").setMessage("الرسائل المحفوظة تبقى كما هي. يمكنك أيضًا سحب صلاحية الوصول إلى الإشعارات من إعدادات أندرويد.").setNegativeButton("إغلاق",null).setPositiveButton("إدارة الصلاحية",(d,w)->permission(a)).show();
         });
         dialog.show();
         boolean dark=isDark(a);float d=a.getResources().getDisplayMetrics().density;
@@ -90,16 +90,16 @@ public class NotificationBridge extends NotificationListenerService {
         }
         String[] names=choices.keySet().toArray(new String[0]);
         if(names.length==0){Toast.makeText(a,"لم تظهر تطبيقات مستقلة للاختيار",Toast.LENGTH_LONG).show();return;}
-        new AlertDialog.Builder(a).setTitle("اختر تطبيقك الأساسي").setItems(names,(d,n)->{
+        new Ui.Dlg(a).setTitle("اختر تطبيقك الأساسي").setItems(names,(d,n)->{
             String pkg=choices.get(names[n]);
-            new AlertDialog.Builder(a).setTitle("تأكيد المصدر").setMessage("ربط إشعارات "+names[n]+" الجديدة؟ سيتم حفظ النص محليًا مع اسم مصدره الحقيقي. يمكنك إيقاف الربط في أي وقت.").setNegativeButton("إلغاء",null).setPositiveButton("تأكيد",(x,w)->{
+            new Ui.Dlg(a).setTitle("تأكيد المصدر").setMessage("ربط إشعارات "+names[n]+" الجديدة؟ سيتم حفظ النص محليًا مع اسم مصدره الحقيقي. يمكنك إيقاف الربط في أي وقت.").setNegativeButton("إلغاء",null).setPositiveButton("تأكيد",(x,w)->{
                 prefs(a).edit().putString("source",pkg).putLong("start",System.currentTimeMillis()).remove("last_saved").putString("last_status","بانتظار إشعار جديد من المصدر").apply();
                 if(!allowed(a))permission(a);else {checkConnection(a);configure(a);}
             }).show();
         }).setNegativeButton("إلغاء",null).show();
     }
     private static void permission(Activity a){
-        new AlertDialog.Builder(a).setTitle("السماح بالوصول إلى الإشعارات").setMessage("سيعرض أندرويد تحذيرًا لأن هذه الصلاحية تسمح بالوصول إلى إشعارات الجهاز. التطبيق سيستخدمها فقط لقراءة الإشعارات الجديدة من المصدر الذي اخترته. لا تُرسل البيانات خارج الجهاز. يمكنك سحب الصلاحية في أي وقت.").setNegativeButton("إلغاء",null).setPositiveButton("فتح الإعدادات",(d,n)->{
+        new Ui.Dlg(a).setTitle("السماح بالوصول إلى الإشعارات").setMessage("سيعرض أندرويد تحذيرًا لأن هذه الصلاحية تسمح بالوصول إلى إشعارات الجهاز. التطبيق سيستخدمها فقط لقراءة الإشعارات الجديدة من المصدر الذي اخترته. لا تُرسل البيانات خارج الجهاز. يمكنك سحب الصلاحية في أي وقت.").setNegativeButton("إلغاء",null).setPositiveButton("فتح الإعدادات",(d,n)->{
             try{a.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}catch(ActivityNotFoundException e){Toast.makeText(a,"إعداد الوصول غير متاح",Toast.LENGTH_SHORT).show();}
         }).show();
     }
