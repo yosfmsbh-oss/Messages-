@@ -24,6 +24,15 @@ jobs:
           cp updates/*.java android-project/app/src/main/java/com/local/messages/
           python3 - <<'PY'
           from pathlib import Path
+          import os, re
+          gradle = Path('android-project/app/build.gradle')
+          source = gradle.read_text()
+          number = int(os.environ['GITHUB_RUN_NUMBER']) + 1000
+          source, changed = re.subn(r'\bversionCode\s+\d+', 'versionCode ' + str(number), source, count=1)
+          assert changed == 1, 'versionCode not found'
+          source, changed = re.subn(r"\bversionName\s+'[^']*'", "versionName '1." + os.environ['GITHUB_RUN_NUMBER'] + "'", source, count=1)
+          assert changed == 1, 'versionName not found'
+          gradle.write_text(source)
           p = Path('android-project/app/src/main/AndroidManifest.xml')
           s = p.read_text()
           if 'android.permission.READ_CONTACTS' not in s:
@@ -108,6 +117,7 @@ jobs:
         run: gradle --no-daemon :app:assembleDebug
 
       - name: Verify APK and optionally use configured stable signing key
+        id: signing
         env:
           SIGNING_KEY_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -128,14 +138,16 @@ jobs:
             printf '%s' "$SIGNING_KEY_B64" | base64 --decode > "$key"
             "$signer" sign --ks "$key" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_STORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out "$apk.signed" "$apk"
             mv "$apk.signed" "$apk"
+            echo "kind=Stable" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::Using temporary debug signing. Configure signing secrets for installable upgrades."
+            echo "::warning::Preview APK only: temporary debug signature may not match installed versions. Configure signing secrets for stable updates."
+            echo "kind=Preview" >> "$GITHUB_OUTPUT"
           fi
-          "$signer" verify "$apk"
+          "$signer" verify --print-certs "$apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Messages-APK
+          name: Messages-APK-${{ steps.signing.outputs.kind }}-${{ github.run_number }}
           path: android-project/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
